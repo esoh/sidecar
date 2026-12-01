@@ -26,7 +26,7 @@ import { MarkdownDocument, WorkspaceLinks, type OpenWorkspaceLink } from './Mark
 import { resolveWorkspaceLink, splitLineSuffix, fileLineRange, pageLinkTarget, type FileLineRange } from './links.ts';
 import { setDocPreviewFetcher } from '@plannotator/ui/components/InlineMarkdown';
 import { DocumentLibrary } from './DocumentLibrary.tsx';
-import { SettingsProvider } from './TextSettings.tsx';
+import { SettingsProvider, useMessageSettings } from './TextSettings.tsx';
 import { AppMenu } from './AppMenu.tsx';
 import { PinnedWindows, ZoomControls, changesWindowId } from './PinnedWindows.tsx';
 import { conversationShortcut, isConversationShortcut, isFrameShortcut } from './shortcuts.ts';
@@ -54,6 +54,7 @@ function keepsAttachment(target: EventTarget | null) {
 }
 
 function App() {
+  const { canCollapseLists } = useMessageSettings();
   const [state, setState] = useState<ViewerState | null>(null),
     [content, setContent] = useState<Content>({ html: '', markdown: '', version: '' });
   const [closedDocument, setClosedDocument] = useState<ClosedDocument | null>(null),
@@ -689,7 +690,7 @@ function App() {
     const observer = new MutationObserver(refresh);
     observer.observe(root, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
-  }, [content.version, isEditing]);
+  }, [content.version, isEditing, canCollapseLists]);
   const [highlightRevision, setHighlightRevision] = useState(0);
   useLayoutEffect(
     () =>
@@ -719,7 +720,7 @@ function App() {
       painter.dispose();
       highlighter.current = null;
     };
-  }, [content.version, isEditing]);
+  }, [content.version, isEditing, canCollapseLists]);
   useLayoutEffect(() => {
     const root = article.current,
       painter = highlighter.current;
@@ -762,7 +763,7 @@ function App() {
         mark.title = 'Open passage thread';
       }
     }
-  }, [content.version, anchors, selection, documentError, highlightRevision, documentText, activeMessageId, isEditing]);
+  }, [content.version, anchors, selection, documentError, highlightRevision, documentText, activeMessageId, isEditing, canCollapseLists]);
 
   useEffect(() => {
     const outside = (event: MouseEvent) => {
@@ -1403,7 +1404,7 @@ function App() {
               ref={article}
               tabIndex={-1}
               aria-label="Document"
-              key={content.version}
+              key={`${content.version}:${canCollapseLists}`}
               onMouseUp={captureSelection}
               onTouchEnd={captureSelection}
               onClick={(event) => {
@@ -1425,7 +1426,7 @@ function App() {
               }}
             >
               {current && !documentError && <DocumentHeader key={documentId} repoInfo={current.repoInfo} markdown={content.markdown} onError={setError} />}
-              <MarkdownDocument markdown={content.markdown} documentId={documentId} linkBase={current?.path.replace(/\/[^/]*$/, '')} canCollapseHeadings sourceLines />
+              <MarkdownDocument markdown={content.markdown} documentId={documentId} linkBase={current?.path.replace(/\/[^/]*$/, '')} canCollapseHeadings canCollapseLists={canCollapseLists} sourceLines />
             </article>
             )}
           </div>}

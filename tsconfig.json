@@ -19,6 +19,7 @@
     "playwright.config.ts"
   ],
   "exclude": [
-    "test/source-map-conformance.test.ts"
+    "test/source-map-conformance.test.ts",
+    "test/list-folds.test.ts"
   ]
 }

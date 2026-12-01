@@ -5217,20 +5217,21 @@ for (const [leader, follower] of [['preview', 'source'], ['source', 'preview']] 
   test(`Scroll sync stays aligned across a collapsed block: heading at 25% in the ${leader} sits at 25% in the ${follower}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openSplit(page, `sync-target-${leader}.md`, targetDoc());
+    await page.locator(leader === 'source' ? '.cm-scroller' : '.edit-preview').dispatchEvent('wheel');
+    // CodeMirror may virtualize Target between scrolls; never assign a missing measurement to scrollTop.
     await expect.poll(async () => {
-      await page.evaluate(name => { const el = document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!; el.scrollTop = 0.45 * (el.scrollHeight - el.clientHeight); }, leader);
-      return await targetOffset(page, leader);
-    }).not.toBeNaN();
-    for (let i = 0; i < 3; i++) {
       const offset = await targetOffset(page, leader);
-      await page.evaluate(([name, d]) => { document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!.scrollTop += d; }, [leader, offset] as const);
-    }
-    expect(Math.abs(await targetOffset(page, leader))).toBeLessThan(2);
+      await page.evaluate(([name, d]) => {
+        const el = document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!;
+        el.scrollTop = Number.isFinite(d) ? el.scrollTop + d : 0.45 * (el.scrollHeight - el.clientHeight);
+      }, [leader, offset] as const);
+      return Number.isFinite(offset) ? Math.abs(offset) : Infinity;
+    }, { intervals: [100] }).toBeLessThan(2);
     await expect.poll(async () => Math.abs(await targetOffset(page, follower))).toBeLessThan(6);
   });
 }
 
-test('Alignment markers sit on each pane\'s left edge at the alignment line, light up while scrolling and fade after', async ({ page }) => {
+test('Alignment markers and subtle guides follow the alignment line while scrolling and fade after', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSplit(page, 'sync-marker.md', targetDoc());
   const markers = page.locator('.sync-marker');
@@ -5249,6 +5250,17 @@ test('Alignment markers sit on each pane\'s left edge at the alignment line, lig
   expect((await tips()).some(t => t.overlapsText)).toBe(false);
   await expect(markers.first()).not.toHaveAttribute('data-active', '', { timeout: 2500 });
   await expect(markers.first()).toHaveCSS('opacity', '0.2');
+  await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity))).toEqual(['0', '0']);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.evaluate(() => { document.querySelector<HTMLElement>('.edit-preview')!.scrollTop += 100; });
+  await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node, '::after');
+    const pane = node.parentElement!;
+    const opacity = Number(style.opacity) * Number(getComputedStyle(node).opacity);
+    return { faint: opacity > 0 && opacity <= 0.111, height: style.height,
+      fits: Math.abs(parseFloat(style.width) + 4 - pane.clientWidth) <= 15 };
+  })), { intervals: [25] }).toEqual([{ faint: true, height: '1px', fits: true }, { faint: true, height: '1px', fits: true }]);
+  await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity)), { timeout: 2500 }).toEqual(['0', '0']);
 });
 
 // How far (px) the other pane's alignment line is from the leader's: the leader's anchor sits in a heading or paragraph, and its twin in the
@@ -6837,4 +6849,266 @@ test('the phone header keeps the agent status, Menu, Save and Done visible witho
     const x = boxes[a], y = boxes[b];
     expect(x.x + x.width <= y.x + 0.5 || y.x + y.width <= x.x + 0.5 || x.y + x.height <= y.y || y.y + y.height <= x.y).toBe(true);
   } }
+});
+
+async function enableListFolds(page: Page, enabled = true) {
+  await openSettings(page, 'Reading');
+  await page.getByRole('checkbox', { name: 'Collapsible lists', exact: true }).setChecked(enabled);
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+}
+const listSummary = (page: Page, name: string, root = '#document') => page.locator(`${root} details.document-list > summary`).filter({ has: page.getByText(name, { exact: true }) });
+
+async function expectListFolded(page: Page, name: string, root = '#document') {
+  const details = listSummary(page, name, root).locator('..');
+  await expect(details).toHaveJSProperty('open', false);
+  // WebKit retains boxes for nested disclosures even when their closed ancestor does not paint them.
+  await expect.poll(() => details.evaluate(el => getComputedStyle(el, '::details-content').contentVisibility)).toBe('hidden');
+}
+
+test('Collapsible lists are opt-in, preserve peers and numbering, and remember folds through settings and mode changes', async ({ page }) => {
+  const source = '## Lists\n\n3. Parent\n  - Child\n    - Deep\n  - [x] Task\n4. Peer\n\nOutside.\n';
+  const doc = await f.register('list-setting.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await expect(page.locator('#document details.document-list')).toHaveCount(0);
+  await openSettings(page, 'Reading');
+  await expect(page.getByRole('checkbox', { name: 'Collapsible lists', exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await enableListFolds(page);
+  const parent = page.locator('#document details.document-list').filter({ has: page.locator(':scope > summary', { hasText: 'Parent' }) });
+  await expect(parent.locator(':scope > summary')).toContainText('3.');
+  await listSummary(page, 'Child').click();
+  await expect(page.locator('#document').getByText('Deep', { exact: true })).toBeHidden();
+  await parent.locator(':scope > summary').click();
+  await expectListFolded(page, 'Parent');
+  await expect(page.locator('#document').getByText('Peer', { exact: true })).toBeVisible();
+  await expect(page.locator('#document')).toContainText('4.');
+  await expect(page.locator('#document').getByText('Outside.', { exact: true })).toBeVisible();
+  await enableListFolds(page, false);
+  await expect(page.locator('#document').getByText('Deep', { exact: true })).toBeVisible();
+  await enableListFolds(page);
+  await expectListFolded(page, 'Parent');
+  await page.reload();
+  await expectListFolded(page, 'Parent');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expectListFolded(page, 'Parent', '.edit-preview');
+  await expect(page.locator('.cm-content')).toContainText('- Deep');
+  await page.locator('.edit-preview details.document-list > summary').filter({ hasText: 'Parent' }).press('Enter');
+  await expect(page.locator('.edit-preview').getByText('Child', { exact: true })).toBeVisible();
+  await expect(page.locator('.edit-preview').getByText('Deep', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('#document').getByText('Child', { exact: true })).toBeVisible();
+  await expect(page.locator('#document').getByText('Deep', { exact: true })).toBeHidden();
+  expect(await readFile(doc.path, 'utf8')).toBe(source);
+});
+
+test('Collapsible lists keep duplicate parents independent and follow unchanged items after edits above', async ({ page }) => {
+  const source = '## One\n\n- Same\n  - First\n- Same\n  - Second\n\nBreak.\n\n- Same\n  - Third\n\n## Two\n\n- Same\n  - Fourth\n';
+  const doc = await f.register('list-identities.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await listSummary(page, 'Same').nth(1).click();
+  await expect(page.locator('#document').getByText('Second', { exact: true })).toBeHidden();
+  for (const text of ['First', 'Third', 'Fourth']) await expect(page.locator('#document').getByText(text, { exact: true })).toBeVisible();
+  await writeFile(doc.path, 'Introduction.\n\n' + source.replace('- First', '- Revised first'));
+  await expect(page.locator('#document')).toContainText('Introduction.');
+  await expect(page.locator('#document').getByText('Second', { exact: true })).toBeHidden();
+  await writeFile(doc.path, source.replace('- Same\n  - Second', '- Renamed\n  - Second'));
+  await expect(page.locator('#document').getByText('Second', { exact: true })).toBeVisible();
+});
+
+test('Collapsible lists reveal an annotation through heading and list ancestors before scrolling', async ({ page }) => {
+  const doc = await f.register('list-navigation.md', '## Outer\n\n- Parent\n  - Child\n    - Deep **target** passage.\n\n## Elsewhere\n\n- Other\n  - Stay hidden\n');
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  const input = page.getByLabel('Message', { exact: true }); await input.fill('Find'); await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await answer('[[sidecar-meta {"highlights":[{"exact":"Deep **target** passage."}]}]]\nSee [it](#selection-1).');
+  const mark = page.locator('#document mark.annotation-highlight').first();
+  await expect(mark).toBeVisible();
+  await listSummary(page, 'Child').click(); await listSummary(page, 'Parent').click(); await listSummary(page, 'Other').click();
+  await page.locator('#document summary').filter({ has: page.getByRole('heading', { name: 'Outer', exact: true }) }).click();
+  await expect(mark).toBeHidden();
+  await page.getByRole('log').getByRole('link', { name: 'it', exact: true }).click();
+  await expect(mark).toBeVisible(); await expect(mark).toBeInViewport();
+  await expect(page.locator('#document').getByText('Stay hidden', { exact: true })).toBeHidden();
+  await page.reload();
+  await expect(page.locator('#document mark.annotation-highlight').first()).toBeVisible();
+  await expect(page.locator('#document').getByText('Stay hidden', { exact: true })).toBeHidden();
+});
+
+test('Collapsible lists support keyboard and text selections without folding on a drag or a link click', async ({ page }) => {
+  const doc = await f.register('list-select.md', '- Parent [go](#destination)\n  - Child\n\n## Destination\n\nEnd.\n');
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  const summary = page.locator('#document details.document-list > summary');
+  await summary.press('Enter'); await expect(page.locator('#document').getByText('Child', { exact: true })).toBeHidden();
+  await summary.press('Space'); await expect(page.locator('#document').getByText('Child', { exact: true })).toBeVisible();
+  await summary.getByRole('link', { name: 'go', exact: true }).click();
+  await expect(page.locator('#document').getByText('Child', { exact: true })).toBeVisible();
+  await select(page, 'Parent', '');
+  // A real drag dispatches mouseup and click together, before the pending-selection click guard resets.
+  await summary.evaluate(el => {
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('#document').getByText('Child', { exact: true })).toBeVisible();
+  await page.getByLabel('Message', { exact: true }).fill('Explain'); await page.getByLabel('Message', { exact: true }).press('Enter');
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('');
+  expect((await lastRequest()).quote.exact).toBe('Parent');
+  await answer('- Reply parent\n  - Reply child');
+  await expect(page.getByRole('log').getByText('Reply child', { exact: true })).toBeVisible();
+  await expect(page.locator('.sidebar details.document-list')).toHaveCount(0);
+});
+
+const listSyncDoc = () => syncDoc().replace('Short 8.', `- Parent\n  - Branch\n${Array.from({ length: 18 }, (_, i) => `    - Nested ${i + 1} ${'some wrapped list content '.repeat(8)}`).join('\n')}\n\nShort 8.`);
+async function alignAfterList(page: Page, leader: 'source' | 'preview') {
+  if (leader === 'source') {
+    // Start a user scroll and wait for CodeMirror's viewport before seeking the distant, virtualized target.
+    await page.locator('.cm-scroller').dispatchEvent('wheel');
+    await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0; });
+    await expect(page.locator('.cm-line').filter({ hasText: /^## Section 1$/ })).toBeInViewport();
+    await expect.poll(() => page.locator('.cm-scroller').evaluate(el => {
+      if ([...el.querySelectorAll('.cm-line')].some(line => line.textContent === '## Section 9')) return true;
+      el.scrollTop += el.clientHeight * 0.7;
+      return false;
+    }), { timeout: 10000, intervals: [100] }).toBe(true);
+  }
+  await placeHeading(page, leader, 'Section 9', 6);
+  await expectAligned(page, leader, 12);
+}
+for (const leader of ['source', 'preview'] as const) {
+  test(`List fold sync maps the passage after hidden children with ${leader} leading`, async ({ page }) => {
+    test.setTimeout(30000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openSplit(page, `list-sync-${leader}.md`, listSyncDoc()); await enableListFolds(page);
+    await listSummary(page, 'Parent', '.edit-preview').click();
+    await expectListFolded(page, 'Parent', '.edit-preview');
+    await alignAfterList(page, leader);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await alignAfterList(page, leader);
+    await openSettings(page, 'Reading');
+    await page.getByRole('slider', { name: 'Document text size', exact: true }).fill('120');
+    await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+    await alignAfterList(page, leader);
+    await listSummary(page, 'Parent', '.edit-preview').click();
+    await expect(page.locator('.edit-preview').getByText(/^Nested 1 /)).toBeVisible();
+    await alignAfterList(page, leader);
+  });
+}
+
+test('List fold sync retains the fold through source typing and undo without modifying the file', async ({ page }) => {
+  const source = '## Section 1\n\n- Parent\n  - Child\n\nAfter.\n';
+  const doc = await f.register('list-edit.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await listSummary(page, 'Parent', '.edit-preview').click();
+  const editor = page.locator('.cm-content');
+  await editor.focus(); await page.keyboard.press('ControlOrMeta+Home'); await page.keyboard.insertText('Intro\n\n');
+  await expect(page.locator('.edit-preview')).toContainText('Intro');
+  await expect(page.locator('.edit-preview').getByText('Child', { exact: true })).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.edit-preview')).not.toContainText('Intro');
+  await expect(page.locator('.edit-preview').getByText('Child', { exact: true })).toBeHidden();
+  await expect(editor).toContainText('- Child');
+  expect(await readFile(doc.path, 'utf8')).toBe(source);
+});
+
+test('Collapsible lists work on a phone with a gutter target and survive Source / Preview switching', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const source = '## Section 1\n\n- Parent\n  - Child\n';
+  const doc = await f.register('list-phone.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  const summary = listSummary(page, 'Parent');
+  const gutter = await summary.evaluate(el => {
+    const b = el.getBoundingClientRect(), pseudo = getComputedStyle(el, '::before');
+    return { x: b.left + parseFloat(pseudo.left) + 16, y: b.top + b.height / 2, width: parseFloat(pseudo.width), height: parseFloat(pseudo.height) };
+  });
+  expect(gutter.width).toBeGreaterThanOrEqual(32); expect(gutter.height).toBeGreaterThanOrEqual(32);
+  await page.mouse.click(gutter.x, gutter.y);
+  await expect(page.locator('#document').getByText('Child', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const toggle = page.getByRole('group', { name: 'Editor pane' });
+  await toggle.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.locator('.edit-preview').getByText('Child', { exact: true })).toBeHidden();
+  await listSummary(page, 'Parent', '.edit-preview').click();
+  await toggle.getByRole('button', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText('- Child');
+  await toggle.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.locator('.edit-preview').getByText('Child', { exact: true })).toBeVisible();
+});
+
+test('Collapsible lists remain usable when browser fold storage is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function(key) { if (key.startsWith('sidecar-folds:')) throw new Error('Unavailable'); return get.call(this, key); };
+    Storage.prototype.setItem = function(key, value) { if (key.startsWith('sidecar-folds:')) throw new Error('Unavailable'); return set.call(this, key, value); };
+  });
+  const doc = await f.register('list-no-storage.md', '- Parent\n  - Child\n');
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await listSummary(page, 'Parent').click(); await expect(page.locator('#document').getByText('Child', { exact: true })).toBeHidden();
+  await listSummary(page, 'Parent').press('Enter'); await expect(page.locator('#document').getByText('Child', { exact: true })).toBeVisible();
+});
+
+test('Collapsible lists preserve saved annotation paint when switching the setting in reader and preview', async ({ page }) => {
+  const doc = await f.register('list-repaint.md', '- Parent\n  - Child **target** text.\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  const input = page.getByLabel('Message', { exact: true }); await input.fill('Find'); await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await answer('[[sidecar-meta {"highlights":[{"exact":"Child **target** text."}]}]]\nSee [it](#selection-1).');
+  for (const enabled of [true, false, true]) {
+    await enableListFolds(page, enabled);
+    await expect(page.locator('#document mark.annotation-highlight').first()).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  for (const enabled of [false, true]) {
+    await enableListFolds(page, enabled);
+    await expect.poll(() => page.evaluate(() => {
+      const ranges = CSS.highlights.get('sidecar-quote');
+      return ranges ? [...ranges].map(range => [range.startContainer.isConnected, range.toString()]) : [];
+    })).toEqual([[true, 'Child target text.']]);
+  }
+});
+
+test('Collapsible lists use heading ancestry so a new repeated subheading cannot move a saved fold', async ({ page }) => {
+  const section = (name: string) => `# ${name}\n\n## Steps\n\n- Deploy\n  - ${name} child\n\n`;
+  const source = section('API') + section('Web');
+  const doc = await f.register('list-heading-context.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await listSummary(page, 'Deploy').nth(1).click();
+  await expect(page.locator('#document').getByText('Web child', { exact: true })).toBeHidden();
+  await writeFile(doc.path, section('Tools') + source);
+  await expect(page.locator('#document').getByText('Tools child', { exact: true })).toBeVisible();
+  await expect(page.locator('#document').getByText('API child', { exact: true })).toBeVisible();
+  await expect(page.locator('#document').getByText('Web child', { exact: true })).toBeHidden();
+});
+
+test('Collapsible lists never hide parent continuation prose after a nested list', async ({ page }) => {
+  const source = '- Parent\n  - Child\n\n  Parent continuation.\n- Peer\n  - Safe child\n';
+  const doc = await f.register('list-dedented-continuation.md', source);
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await expect(listSummary(page, 'Peer')).toBeVisible();
+  const parent = listSummary(page, 'Parent');
+  if (await parent.count()) {
+    await parent.click();
+    await expect(page.locator('#document').getByText('Child', { exact: true })).toBeHidden();
+  }
+  await expect(page.locator('#document').getByText('Parent continuation.', { exact: true })).toBeVisible();
+  await listSummary(page, 'Peer').click();
+  await expect(page.locator('#document').getByText('Safe child', { exact: true })).toBeHidden();
+});
+
+test('List fold sync keeps the reading passage when switching phone panes beyond a folded list', async ({ page }) => {
+  test.setTimeout(30000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const doc = await f.register('list-phone-alignment.md', listSyncDoc());
+  await page.goto(`${f.url}/?document=${doc.id}`); await enableListFolds(page);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const toggle = page.getByRole('group', { name: 'Editor pane' });
+  await toggle.getByRole('button', { name: 'Preview', exact: true }).click();
+  await listSummary(page, 'Parent', '.edit-preview').click();
+  await expectListFolded(page, 'Parent', '.edit-preview');
+  const heading = page.locator('.edit-preview').getByRole('heading', { name: 'Section 9', exact: true });
+  await placeHeading(page, 'preview', 'Section 9', 6);
+  await toggle.getByRole('button', { name: 'Source', exact: true }).click();
+  await expect(page.locator('.cm-line').filter({ hasText: /^## Section 9$/ })).toBeInViewport();
+  await toggle.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(heading).toBeInViewport();
+  await expectListFolded(page, 'Parent', '.edit-preview');
 });

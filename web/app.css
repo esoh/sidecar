@@ -1251,7 +1251,9 @@ pre code.pn-code[data-keep-layout] {
 /* A small triangle on each pane's left edge; its tip is the line the panes align on. Moved by syncScroll. */
 .sync-marker { position: absolute; z-index: 2; left: 0; top: 0; width: 0; height: 0; border-left: 4px solid var(--primary); border-top: 2.5px solid transparent; border-bottom: 2.5px solid transparent; opacity: 0.2; transition: opacity 0.3s; pointer-events: none; }
 .sync-marker[data-active] { opacity: 0.55; }
-@media (prefers-reduced-motion: reduce) { .sync-marker { transition: none; } }
+.sync-marker::after { content: ''; position: absolute; left: 0; top: -0.5px; width: var(--sync-guide-width, 0px); height: 1px; background: var(--primary); opacity: 0; transition: opacity 0.2s; }
+.sync-marker[data-active]::after { opacity: 0.2; }
+@media (prefers-reduced-motion: reduce) { .sync-marker, .sync-marker::after { transition: none; } }
 .source-editor .cm-editor { height: 100%; background: var(--editor-bg); color: var(--foreground); }
 .source-editor :is(.cm-scroller, .cm-content, .cm-gutters) { background: var(--editor-bg); }
 /* An outline paints above the opaque scroller and gutters; an inset shadow would be hidden beneath them. */
@@ -1676,6 +1678,8 @@ dialog.text-settings { width: 410px; max-height: calc(100dvh - 32px); margin: au
 .document-section > summary::after { content: ''; position: absolute; left: -17px; top: 50%; width: 6px; height: 6px; margin-top: -4px; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); pointer-events: none; opacity: 0; }
 .document-section[open] > summary::after { transform: rotate(45deg); }
 .document-section:not([open]) > summary::after, .document-section:hover > summary::after, .document-section > summary:focus-visible::after { opacity: 1; }
+.document-list > summary::before { left: calc(var(--list-indent) - 32px); }
+.document-list > summary::after { left: calc(var(--list-indent) - 17px); }
 .document-section > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .document-section > summary::after { transition: transform 120ms ease-out; }
