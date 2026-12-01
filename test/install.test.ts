@@ -27,7 +27,8 @@ test('installer preserves a working release on failure and safely publishes an u
   const repository = join(directory, 'source repo'), tools = join(directory, 'tools');
   const install = join(directory, 'app data'), bin = join(directory, 'user bin');
   await mkdir(join(repository, 'scripts'), { recursive: true });
-  await mkdir(join(repository, 'src'));
+  await cp(join(root, 'src'), join(repository, 'src'), { recursive: true });
+  await copyFile(join(root, 'scripts/run-hook.ts'), join(repository, 'scripts/run-hook.ts'));
   await mkdir(tools);
   await copyFile(join(root, 'scripts/sidecar'), join(repository, 'scripts/sidecar'));
   await chmod(join(repository, 'scripts/sidecar'), 0o755);
@@ -62,6 +63,8 @@ fs.symlinkSync(${JSON.stringify(join(root, 'node_modules'))}, process.argv[3] + 
   assert.deepEqual(JSON.parse(await withInput(command, ['reply', 'id with spaces', '--stdin'], directory, 'body\n$(not-a-command)')), {
     args: ['reply', 'id with spaces', '--stdin'], cwd: directory, input: 'body\n$(not-a-command)',
   });
+  const stop = JSON.stringify({ session_id: '00000000-0000-4000-8000-000000000000', hook_event_name: 'Stop' });
+  assert.equal(await withInput(command, ['hook', '--agent', 'codex'], directory, stop), '{}\n');
   const second = await revision('0.2.0');
   await assert.rejects(run({ SIDECAR_TEST_FAIL_INSTALL: '1' }));
   assert.equal(await readlink(join(install, 'current')), before);

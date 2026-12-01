@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { startServer } from '../src/server.ts';
-import { forwardHook } from '../src/cli.ts';
+import { forwardHook } from '../src/hook.ts';
 import { ownerKey } from '../src/store.ts';
 
 for (const agent of ['codex', 'claude'] as const) test(`${agent} delivers compact context and captures a reply without agent setup commands`, { timeout: 10000 }, async t => {
