@@ -5675,6 +5675,45 @@ test('Two panes: raw source on the left, rendered preview on the right, preview 
   await expect(page.locator('.edit-preview')).toContainText('Hello world! now.');
 });
 
+test('Tab indents source lines, Shift-Tab outdents, and Escape then Tab leaves the editor', async ({ page }) => {
+  const doc = await f.register('tabs.md', 'first\nsecond');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const content = page.locator('.cm-content');
+  const lines = () => content.locator('.cm-line').allTextContents();
+  await content.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('Tab');
+  await expect(content).toBeFocused();
+  await expect.poll(lines).toEqual(['  first', 'second']);
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(lines).toEqual(['first', 'second']);
+
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Tab');
+  await expect(content).toBeFocused();
+  await expect.poll(lines).toEqual(['  first', '  second']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(lines).toEqual(['first', 'second']);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(lines).toEqual(['  first', '  second']);
+  await page.keyboard.press('Shift+Tab');
+  await expect.poll(lines).toEqual(['first', 'second']);
+
+  await page.keyboard.press('Escape'); // Clear the text selection first.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(content).not.toBeFocused();
+  await expect.poll(lines).toEqual(['first', 'second']);
+  await content.click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+Tab');
+  await expect(content).not.toBeFocused();
+  await expect.poll(lines).toEqual(['first', 'second']);
+  expect(await readFile(doc.path, 'utf8')).toBe('first\nsecond');
+});
+
 test('No Plannotator editor: a plain CodeMirror source pane', async ({ page }) => {
   const doc = await f.register('plain.md', '# Title\n\nBody.\n');
   await page.goto(`${f.url}/?document=${doc.id}`);

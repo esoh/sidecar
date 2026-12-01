@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, type ViewUpdate } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
@@ -56,7 +56,7 @@ export function SourceEditor({ initial, extensions, onChange, viewRef }: {
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({ doc: initial, extensions: [
-        history(), keymap.of([...defaultKeymap, ...historyKeymap]), markdown({ codeLanguages }), syntaxHighlighting(markdownStyle), EditorView.lineWrapping,
+        history(), keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]), markdown({ codeLanguages }), syntaxHighlighting(markdownStyle), EditorView.lineWrapping,
         EditorView.updateListener.of(update => { if (update.docChanged) change.current(update); }),
         ...extensions,
       ] }),
