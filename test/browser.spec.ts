@@ -569,7 +569,9 @@ test('proposal source diff exposes formatting-only changes and deletion with saf
   await expect(dialog).toContainText('Remove this passage'); await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(dialog).toContainText('Accepted');
   expect(await readFile(doc.path, 'utf8')).toBe('**Bold**\n\n\n');
-  await page.keyboard.press('Escape'); await input.fill('Suggest HTML'); await input.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sidebar .proposal-card').last().getByRole('button', { name: 'View change', exact: true })).toBeFocused();
+  await input.fill('Suggest HTML'); await input.press('Enter');
   await expect(input).toHaveValue('');
   await answer('[[sidecar-meta {"highlights":[{"exact":"Bold","proposal":{"before":"**Bold**","after":"<script>window.proposalExecuted=true</script><a href=\\"javascript:alert(1)\\">click</a>"}}]}]]\nUnsafe source is text.');
   await page.locator('.sidebar .proposal-card').last().getByRole('button', { name: 'Review change' }).click();
@@ -6997,9 +6999,12 @@ const listSyncDoc = () => syncDoc().replace('Short 8.', `- Parent\n  - Branch\n$
 async function alignAfterList(page: Page, leader: 'source' | 'preview') {
   if (leader === 'source') {
     // Start a user scroll and wait for CodeMirror's viewport before seeking the distant, virtualized target.
-    await page.locator('.cm-scroller').dispatchEvent('wheel');
-    await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0; });
-    await expect(page.locator('.cm-line').filter({ hasText: /^## Section 1$/ })).toBeInViewport();
+    // A pending CodeMirror measurement can move the viewport again after the reset.
+    await expect(async () => {
+      await page.locator('.cm-scroller').dispatchEvent('wheel');
+      await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0; });
+      await expect(page.locator('.cm-line').filter({ hasText: /^## Section 1$/ })).toBeInViewport({ timeout: 300 });
+    }).toPass({ timeout: 5000 });
     await expect.poll(() => page.locator('.cm-scroller').evaluate(el => {
       if ([...el.querySelectorAll('.cm-line')].some(line => line.textContent === '## Section 9')) return true;
       el.scrollTop += el.clientHeight * 0.7;
