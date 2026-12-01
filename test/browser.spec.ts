@@ -5257,9 +5257,9 @@ test('Alignment markers and subtle guides follow the alignment line while scroll
     const style = getComputedStyle(node, '::after');
     const pane = node.parentElement!;
     const opacity = Number(style.opacity) * Number(getComputedStyle(node).opacity);
-    return { faint: opacity > 0 && opacity <= 0.111, height: style.height,
+    return { visible: opacity > 0.2 && opacity <= 0.331, height: style.height,
       fits: Math.abs(parseFloat(style.width) + 4 - pane.clientWidth) <= 15 };
-  })), { intervals: [25] }).toEqual([{ faint: true, height: '1px', fits: true }, { faint: true, height: '1px', fits: true }]);
+  })), { intervals: [25] }).toEqual([{ visible: true, height: '1px', fits: true }, { visible: true, height: '1px', fits: true }]);
   await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity)), { timeout: 2500 }).toEqual(['0', '0']);
 });
 
