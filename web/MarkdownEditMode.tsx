@@ -4,7 +4,7 @@ import { EditorView, ViewPlugin, keymap } from '@codemirror/view';
 import { errorText, saveSource } from './api.ts';
 import type { Quote } from '../src/store.ts';
 import { EditPreview, previewTopLine, scrollPreviewToLine } from './EditPreview.tsx';
-import { SourceEditor } from './SourceEditor.tsx';
+import { SourceEditor, vimWrite } from './SourceEditor.tsx';
 import { syncScroll } from './scroll-sync.ts';
 import { useMessageSettings } from './TextSettings.tsx';
 import { applyExternalText, minimalChange, quoteMarks, revealRange, selectionQuote, setQuoteMarks, setTracked, trackedQuote, trackedRange } from './editor-view.ts';
@@ -49,7 +49,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
 }) {
   const [mountKey, setMountKey] = useState(0), [seed, setSeed] = useState(markdown), [preview, setPreview] = useState(markdown);
   const [banner, setBanner] = useState(false), [canOverride, setCanOverride] = useState(false);
-  const { scrollSyncPosition, canCollapseLists } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
+  const { scrollSyncPosition, canCollapseLists, isVim } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
   scrollSyncRef.current = scrollSyncPosition;
   const dismissed = useRef(''), disk = useRef({ markdown: diskMarkdown, version: diskVersion });
   disk.current = { markdown: diskMarkdown, version: diskVersion };
@@ -234,6 +234,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
       },
     }),
     Prec.high(keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { void save(); return true; } }])),
+    vimWrite.of(() => { void save(); }),
   ], [mountId]);
   // Marks follow the threads and a remounted editor.
   const quoteKey = JSON.stringify(quotes);
@@ -278,7 +279,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
       <div className="edit-panes">
         <div className="edit-pane" data-hidden={narrow && pane !== 'source' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.source = node; }} />
-          <SourceEditor key={mountId} initial={seed} extensions={extensions} onChange={typed} viewRef={view} />
+          <SourceEditor key={mountId} initial={seed} extensions={extensions} isVim={isVim} onChange={typed} viewRef={view} />
         </div>
         <div className="edit-pane" data-hidden={narrow && pane !== 'preview' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.preview = node; }} />

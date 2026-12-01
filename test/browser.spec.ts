@@ -5764,6 +5764,120 @@ test('Tab indents source lines, Shift-Tab outdents, and Escape then Tab leaves t
   expect(await readFile(doc.path, 'utf8')).toBe('first\nsecond');
 });
 
+test('Vim mode edits, undoes, saves with :w, and toggles off keeping text and history', async ({ page }) => {
+  const doc = await f.register('vim.md', 'first\nsecond\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  const toggle = page.getByRole('checkbox', { name: 'Vim mode' });
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const content = page.locator('.cm-content'), lines = () => content.locator('.cm-line').allTextContents();
+  await content.click();
+  await page.keyboard.press('g'); await page.keyboard.press('g');
+  // Normal mode: keys are commands, not text.
+  await expect(content).toHaveAttribute('contenteditable', 'false');
+  await page.keyboard.press('A');
+  await expect(content).toHaveAttribute('contenteditable', 'true');
+  await page.keyboard.type(' typed');
+  await page.keyboard.press('Escape');
+  await expect.poll(lines).toEqual(['first typed', 'second', '']);
+  await expect(page.getByText('● Unsaved')).toBeVisible();
+  await page.keyboard.type('jdd');
+  await expect.poll(lines).toEqual(['first typed', '']);
+  await page.keyboard.type('u');
+  await expect.poll(lines).toEqual(['first typed', 'second', '']);
+  await page.keyboard.press('Control+r');
+  await expect.poll(lines).toEqual(['first typed', '']);
+  await expect(page.locator('.edit-preview p')).toHaveText('first typed');
+  await page.keyboard.type(':w');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('● Unsaved')).toHaveCount(0);
+  expect(await readFile(doc.path, 'utf8')).toBe('first typed\n');
+  // Mod-s still saves from insert mode.
+  await page.keyboard.type('ggIx');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('● Unsaved')).toHaveCount(0);
+  expect(await readFile(doc.path, 'utf8')).toBe('xfirst typed\n');
+  // Tab indents while inserting; in normal mode it leaves the editor without editing.
+  await page.keyboard.press('Tab');
+  await expect.poll(lines).toEqual(['  xfirst typed', '']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(content).not.toBeFocused();
+  await expect.poll(lines).toEqual(['  xfirst typed', '']);
+
+  // Turning Vim off keeps the text and its undo history in the open editor.
+  await openSettings(page, 'Editor');
+  await toggle.uncheck();
+  await page.keyboard.press('Escape');
+  await content.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('jk');
+  await expect.poll(lines).toEqual(['  xfirst typed', 'jk']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(lines).toEqual(['xfirst typed', '']);
+  expect(await page.evaluate(() => document.cookie)).toContain('sidecar-vim-mode=false');
+});
+
+test('Vim clipboard yanks accept motions, lines and visual selections', async ({ page }) => {
+  const doc = await f.register('clipboard.md', 'first word\nsecond\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
+    value: async (text: string) => { document.body.dataset.yank = text; },
+  }));
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await expect(page.getByRole('radio', { name: 'Blue', exact: true })).toBeChecked();
+  await page.getByRole('radio', { name: 'Amber', exact: true }).check();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.cm-content').click();
+  await expect(page.locator('.cm-fat-cursor').first()).toHaveCSS('background-color', 'rgb(255, 209, 102)');
+  for (const [keys, text] of [['gg0\\yiw', 'first'], ['\\yy', 'first word\n'], ['0vll\\y', 'fir']]) {
+    await page.keyboard.type(keys);
+    await expect(page.locator('body')).toHaveAttribute('data-yank', text);
+  }
+  await page.keyboard.type('0vll');
+  await expect(page.locator('.cm-selectionBackground').first()).toBeVisible();
+  await expect(page.locator('.cm-content')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+});
+
+test('Named editor themes restore custom background and text after reload and switch back to defaults', async ({ page }) => {
+  await openSplit(page, 'themes.md', syncDoc());
+  await openSettings(page, 'Editor');
+  const field = page.getByLabel('Color to edit'), color = page.getByLabel('Custom color');
+  await field.selectOption('bg'); await expect(page.getByText('Choose custom color')).toBeVisible();
+  await color.fill('#002030'); await page.getByLabel('Red channel').fill('25'); await page.getByLabel('Red channel').press('Enter');
+  await expect(color).toHaveValue('#192030');
+  await field.selectOption('text'); await color.fill('#efebde');
+  await page.getByLabel('Theme name').fill('Evening');
+  await page.getByRole('button', { name: 'Save theme' }).click();
+  const theme = page.getByRole('combobox', { name: 'Theme', exact: true });
+  await theme.selectOption('');
+  await expect(page.locator('.source-editor .cm-editor')).not.toHaveCSS('background-color', 'rgb(25, 32, 48)');
+  await theme.selectOption({ label: 'Gruvbox Dark' });
+  await expect(page.locator('.source-editor .cm-editor')).toHaveCSS('background-color', 'rgb(40, 40, 40)');
+  await theme.selectOption('Evening');
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('.source-editor .cm-editor')).toHaveCSS('background-color', 'rgb(25, 32, 48)');
+  await expect(page.locator('.source-editor .cm-editor')).toHaveCSS('color', 'rgb(239, 235, 222)');
+});
+
+test('Vim motions in the source lead the preview scroll', async ({ page }) => {
+  await page.context().addCookies([{ name: 'sidecar-vim-mode', value: 'true', url: f.url }]);
+  await openSplit(page, 'vim-scroll.md', Array.from({ length: 30 }, (_, i) => `## Section ${i + 1}\n\nPara ${i + 1} ${'text '.repeat(60)}\n`).join('\n'));
+  await page.locator('.cm-content').click();
+  const previewTop = () => page.locator('.edit-preview').evaluate(el => el.scrollTop);
+  await page.keyboard.type('G');
+  await expect.poll(previewTop).toBeGreaterThan(500);
+  await page.keyboard.type('gg');
+  await expect.poll(previewTop).toBeLessThan(50);
+});
+
 test('No Plannotator editor: a plain CodeMirror source pane', async ({ page }) => {
   const doc = await f.register('plain.md', '# Title\n\nBody.\n');
   await page.goto(`${f.url}/?document=${doc.id}`);
