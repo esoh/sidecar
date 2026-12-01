@@ -46,6 +46,16 @@ function readHighlightIntensity() {
   return Number.isInteger(value) && value >= 20 && value <= 100 && value % 5 === 0 ? value : 100;
 }
 
+function readGuideVisibility() {
+  const saved = storage.getItem('sidecar-alignment-guide-visibility'), value = Number(saved);
+  return saved && Number.isInteger(value) && value >= 0 && value <= 100 && value % 5 === 0 ? value : 60;
+}
+
+function readGuideThickness() {
+  const value = Number(storage.getItem('sidecar-alignment-guide-thickness'));
+  return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 1;
+}
+
 type Category = 'reading' | 'editor' | 'files' | 'access' | 'about';
 const categories: { id: Category; label: string }[] = [{ id: 'reading', label: 'Reading' }, { id: 'editor', label: 'Editor' }, { id: 'files', label: 'Files' }, { id: 'access', label: 'Access' }, { id: 'about', label: 'About' }];
 const phoneQuery = '(max-width: 600px)';
@@ -95,6 +105,14 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   const tunnelCommand = tunnelConfig?.provider === 'ngrok' && network?.tunnelTarget
     ? `ngrok http ${network.tunnelTarget} --inspect=false${tunnelConfig.publicUrl ? ` --url '${tunnelConfig.publicUrl.replaceAll("'", "'\\''")}'` : ''}` : '';
   const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition } = useMessageSettings();
+  const [guideVisibility, setGuideVisibility] = useState(readGuideVisibility);
+  const [guideThickness, setGuideThickness] = useState(readGuideThickness);
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty('--sync-guide-opacity', String(guideVisibility / 100));
+    document.documentElement.style.setProperty('--sync-guide-thickness', `${guideThickness}px`);
+    storage.setItem('sidecar-alignment-guide-visibility', String(guideVisibility));
+    storage.setItem('sidecar-alignment-guide-thickness', String(guideThickness));
+  }, [guideVisibility, guideThickness]);
   const [highlightIntensity, setHighlightIntensity] = useState(readHighlightIntensity);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--sidecar-highlight-intensity', `${highlightIntensity}%`);
@@ -143,6 +161,12 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
       <fieldset className="settings-group"><legend>Scroll sync</legend>
         {slider('Align at', scrollSyncPosition, 0, setScrollSyncPosition)}
         <p className="settings-hint">Panes line up the same passage this far down the screen, easing to the edges at the very start and end.</p>
+        {slider('Alignment guide visibility', guideVisibility, 0, setGuideVisibility)}
+        <label className="setting-row"><span>Alignment guide thickness</span>
+          <input type="range" aria-label="Alignment guide thickness" aria-valuetext={`${guideThickness}px`} min={1} max={5} step={1} value={guideThickness} onChange={event => setGuideThickness(event.target.valueAsNumber)} />
+          <output>{guideThickness}px</output>
+        </label>
+        {reset('Reset alignment guide', guideVisibility === 60 && guideThickness === 1, () => { setGuideVisibility(60); setGuideThickness(1); })}
       </fieldset>
     </>,
     files: <>
