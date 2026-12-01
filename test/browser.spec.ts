@@ -569,7 +569,9 @@ test('proposal source diff exposes formatting-only changes and deletion with saf
   await expect(dialog).toContainText('Remove this passage'); await dialog.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(dialog).toContainText('Accepted');
   expect(await readFile(doc.path, 'utf8')).toBe('**Bold**\n\n\n');
-  await page.keyboard.press('Escape'); await input.fill('Suggest HTML'); await input.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.sidebar .proposal-card').last().getByRole('button', { name: 'View change', exact: true })).toBeFocused();
+  await input.fill('Suggest HTML'); await input.press('Enter');
   await expect(input).toHaveValue('');
   await answer('[[sidecar-meta {"highlights":[{"exact":"Bold","proposal":{"before":"**Bold**","after":"<script>window.proposalExecuted=true</script><a href=\\"javascript:alert(1)\\">click</a>"}}]}]]\nUnsafe source is text.');
   await page.locator('.sidebar .proposal-card').last().getByRole('button', { name: 'Review change' }).click();
@@ -5263,6 +5265,42 @@ test('Alignment markers and subtle guides follow the alignment line while scroll
   await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity)), { timeout: 2500 }).toEqual(['0', '0']);
 });
 
+test('Alignment guide visibility and thickness update live, persist, hide at zero and reset', async ({ page }) => {
+  await openSplit(page, 'sync-guide-settings.md', targetDoc());
+  const markers = page.locator('.sync-marker');
+  const visibility = page.getByRole('slider', { name: 'Alignment guide visibility', exact: true });
+  const thickness = page.getByRole('slider', { name: 'Alignment guide thickness', exact: true });
+  const guides = () => markers.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node, '::after');
+    return { opacity: style.opacity, height: style.height, top: style.top, transition: style.transitionDuration };
+  }));
+  const scroll = () => page.evaluate(() => { document.querySelector<HTMLElement>('.edit-preview')!.scrollTop += 100; });
+  await openSettings(page, 'Editor');
+  await expect(visibility).toHaveValue('60');
+  await expect(thickness).toHaveValue('1');
+  await visibility.fill('80'); await thickness.fill('4');
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await scroll();
+  await expect.poll(guides, { intervals: [25] }).toEqual(Array(2).fill({ opacity: '0.8', height: '4px', top: '-2px', transition: '0.2s' }));
+  await expect.poll(guides).toEqual(Array(2).fill({ opacity: '0', height: '4px', top: '-2px', transition: '0.2s' }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await openSettings(page, 'Editor');
+  await expect(visibility).toHaveValue('80'); await expect(thickness).toHaveValue('4');
+  await visibility.fill('0');
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await scroll();
+  await expect(markers.first()).toHaveAttribute('data-active', '');
+  await expect.poll(guides).toEqual(Array(2).fill({ opacity: '0', height: '4px', top: '-2px', transition: '0.2s' }));
+  await openSettings(page, 'Editor');
+  await page.getByRole('button', { name: 'Reset alignment guide', exact: true }).click();
+  await expect(visibility).toHaveValue('60'); await expect(thickness).toHaveValue('1');
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await scroll();
+  await expect.poll(guides, { intervals: [25] }).toEqual(Array(2).fill({ opacity: '0.6', height: '1px', top: '-0.5px', transition: '0s' }));
+});
+
 // How far (px) the other pane's alignment line is from the leader's: the leader's anchor sits in a heading or paragraph, and its twin in the
 // other pane is found by text. Null when the anchor falls between blocks.
 const alignGap = (page: Page, leader: 'source' | 'preview', at = 0.25) => page.evaluate(([side, at]) => {
@@ -6961,9 +6999,12 @@ const listSyncDoc = () => syncDoc().replace('Short 8.', `- Parent\n  - Branch\n$
 async function alignAfterList(page: Page, leader: 'source' | 'preview') {
   if (leader === 'source') {
     // Start a user scroll and wait for CodeMirror's viewport before seeking the distant, virtualized target.
-    await page.locator('.cm-scroller').dispatchEvent('wheel');
-    await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0; });
-    await expect(page.locator('.cm-line').filter({ hasText: /^## Section 1$/ })).toBeInViewport();
+    // A pending CodeMirror measurement can move the viewport again after the reset.
+    await expect(async () => {
+      await page.locator('.cm-scroller').dispatchEvent('wheel');
+      await page.locator('.cm-scroller').evaluate(el => { el.scrollTop = 0; });
+      await expect(page.locator('.cm-line').filter({ hasText: /^## Section 1$/ })).toBeInViewport({ timeout: 300 });
+    }).toPass({ timeout: 5000 });
     await expect.poll(() => page.locator('.cm-scroller').evaluate(el => {
       if ([...el.querySelectorAll('.cm-line')].some(line => line.textContent === '## Section 9')) return true;
       el.scrollTop += el.clientHeight * 0.7;
