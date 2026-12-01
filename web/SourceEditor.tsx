@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
-import { EditorState, type Extension } from '@codemirror/state';
-import { EditorView, keymap, type ViewUpdate } from '@codemirror/view';
+import { Compartment, EditorState, Facet, Prec, type Extension } from '@codemirror/state';
+import { EditorView, drawSelection, keymap, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { css } from '@codemirror/lang-css';
@@ -12,24 +12,35 @@ import { yaml } from '@codemirror/lang-yaml';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { Vim, getCM, vim } from '@replit/codemirror-vim';
+
+/** What Vim's `:w` runs in this editor. */
+export const vimWrite = Facet.define<() => void>();
+Vim.defineEx('write', 'w', cm => { for (const write of (cm.cm6 as EditorView).state.facet(vimWrite)) write(); });
+// Keep Vim's motion and text-object handling when yanking to the system clipboard.
+Vim.map('\\y', '"+y', 'normal');
+Vim.map('\\y', '"+y', 'visual');
+// Tab indents only while typing; in Vim's other modes it leaves the editor, as Escape then Tab does without Vim.
+const isVimCommand = (view: EditorView) => { const cm = getCM(view); return !!cm && !cm.state.vim?.insertMode; };
+const tab = { ...indentWithTab, run: (view: EditorView) => !isVimCommand(view) && indentWithTab.run!(view), shift: (view: EditorView) => !isVimCommand(view) && indentWithTab.shift!(view) };
 
 const markdownStyle = HighlightStyle.define([
-  { tag: tags.heading, color: 'var(--primary)', fontWeight: '600' },
+  { tag: tags.heading, color: 'var(--source-heading, var(--primary))', fontWeight: '600' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: [tags.link, tags.url], color: 'var(--primary)' },
-  { tag: [tags.monospace, tags.quote], color: 'var(--muted-foreground)' },
-  { tag: [tags.processingInstruction, tags.contentSeparator], color: 'var(--muted-foreground)' },
+  { tag: [tags.link, tags.url], color: 'var(--source-link, var(--primary))' },
+  { tag: [tags.monospace, tags.quote], color: 'var(--source-markup, var(--muted-foreground))' },
+  { tag: [tags.processingInstruction, tags.contentSeparator], color: 'var(--source-markup, var(--muted-foreground))' },
   // Code inside fences, in Sidecar's code tokens (defined in app.css).
-  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: 'var(--code-keyword)' },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--code-string)' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--code-number)' },
-  { tag: [tags.comment, tags.docComment], color: 'var(--code-comment)', fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.propertyName, tags.attributeName], color: 'var(--code-function)' },
-  { tag: [tags.typeName, tags.className, tags.tagName, tags.namespace], color: 'var(--code-type)' },
-  { tag: [tags.definition(tags.variableName), tags.labelName], color: 'var(--foreground)' },
-  { tag: [tags.operator, tags.punctuation, tags.bracket], color: 'var(--code-punctuation)' },
-  { tag: tags.invalid, color: 'var(--code-invalid)' },
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier, tags.controlKeyword], color: 'var(--source-keyword, var(--code-keyword))' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--source-string, var(--code-string))' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--source-number, var(--code-number))' },
+  { tag: [tags.comment, tags.docComment], color: 'var(--source-comment, var(--code-comment))', fontStyle: 'italic' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.propertyName, tags.attributeName], color: 'var(--source-function, var(--code-function))' },
+  { tag: [tags.typeName, tags.className, tags.tagName, tags.namespace], color: 'var(--source-type, var(--code-type))' },
+  { tag: [tags.definition(tags.variableName), tags.labelName], color: 'var(--source-definition, var(--source-text, var(--foreground)))' },
+  { tag: [tags.operator, tags.punctuation, tags.bracket], color: 'var(--source-punctuation, var(--code-punctuation))' },
+  { tag: tags.invalid, color: 'var(--source-invalid, var(--code-invalid))' },
 ]);
 
 const fence = (name: string, alias: string[], support: LanguageSupport) => LanguageDescription.of({ name, alias, support });
@@ -44,19 +55,30 @@ const codeLanguages = [
   fence('shell', ['sh', 'bash', 'zsh', 'console'], new LanguageSupport(StreamLanguage.define(shell))),
 ];
 
+// A focusable command surface keeps macOS text entry specific to Insert and Replace.
+const vimInput = new Compartment();
+const vimExtensions = () => [
+  vim({ status: true }),
+  drawSelection(),
+  EditorView.contentAttributes.of({ tabindex: '0' }),
+  vimInput.of(Prec.highest(EditorView.editable.of(false))),
+];
+
 /** One CodeMirror view per mount: Markdown source, history, wrapped lines, no gutter. */
-export function SourceEditor({ initial, extensions, onChange, viewRef }: {
-  initial: string; extensions: Extension[];
+export function SourceEditor({ initial, extensions, isVim, onChange, viewRef }: {
+  initial: string; extensions: Extension[]; isVim: boolean;
   onChange: (update: ViewUpdate) => void;
   viewRef: MutableRefObject<EditorView | null>;
 }) {
-  const host = useRef<HTMLDivElement>(null), change = useRef(onChange);
+  const host = useRef<HTMLDivElement>(null), change = useRef(onChange), vimMode = useRef(new Compartment());
   change.current = onChange;
   useEffect(() => {
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({ doc: initial, extensions: [
-        history(), keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]), markdown({ codeLanguages }), syntaxHighlighting(markdownStyle), EditorView.lineWrapping,
+        // Vim's keys go first so they win over the default keymap.
+        vimMode.current.of(isVim ? vimExtensions() : []),
+        history(), keymap.of([tab, ...defaultKeymap, ...historyKeymap]), markdown({ codeLanguages }), syntaxHighlighting(markdownStyle), EditorView.lineWrapping,
         EditorView.updateListener.of(update => { if (update.docChanged) change.current(update); }),
         ...extensions,
       ] }),
@@ -64,5 +86,20 @@ export function SourceEditor({ initial, extensions, onChange, viewRef }: {
     viewRef.current = view;
     return () => { view.destroy(); if (viewRef.current === view) viewRef.current = null; };
   }, []);
+  // Toggled in place: the text and its undo history stay.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    if (!!getCM(view) !== isVim) view.dispatch({ effects: vimMode.current.reconfigure(isVim ? vimExtensions() : []) });
+    const cm = getCM(view);
+    if (!cm || !isVim) return;
+    const setInput = ({ mode }: { mode: string }) => {
+      const editable = mode === 'insert' || mode === 'replace';
+      if (view.state.facet(EditorView.editable) !== editable)
+        view.dispatch({ effects: vimInput.reconfigure(Prec.highest(EditorView.editable.of(editable))) });
+    };
+    cm.on('vim-mode-change', setInput);
+    return () => cm.off('vim-mode-change', setInput);
+  }, [isVim]);
   return <div className="source-editor" ref={host} />;
 }

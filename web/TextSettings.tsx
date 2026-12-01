@@ -1,3 +1,4 @@
+import { useEditorColors } from './EditorColors.tsx';
 import { isGateway } from './viewer-path.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { storage } from '@plannotator/ui/utils/storage';
@@ -7,7 +8,7 @@ import type { CopyFormat } from './message-copy.ts';
 import { api, errorText } from './api.ts';
 import type { TunnelConfig } from '../src/tunnel-config.ts';
 
-const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {} });
+const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {}, isVim: false, setVim: (_value: boolean) => {} });
 export const useMessageSettings = () => useContext(MessageSettings);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [copyFormat, setCopy] = useState<CopyFormat>(() => {
@@ -21,7 +22,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   });
   const [canCollapseLists, setCollapseLists] = useState(() => storage.getItem('sidecar-collapse-lists') === 'true');
   const [showIgnoredFiles, setIgnored] = useState(() => storage.getItem('sidecar-show-ignored-files') === 'true');
-  return <MessageSettings.Provider value={{ copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent,
+  const [isVim, setIsVim] = useState(() => storage.getItem('sidecar-vim-mode') === 'true');
+  return <MessageSettings.Provider value={{ copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent, isVim,
+    setVim: value => { storage.setItem('sidecar-vim-mode', String(value)); setIsVim(value); },
     setShowIgnoredFiles: value => { storage.setItem('sidecar-show-ignored-files', String(value)); setIgnored(value); },
     setCopyFormat: value => { storage.setItem('sidecar-copy-format', value); setCopy(value); },
     setWindowMode: value => { storage.setItem('sidecar-window-mode', value); setMode(value); },
@@ -104,8 +107,9 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   }
   const tunnelCommand = tunnelConfig?.provider === 'ngrok' && network?.tunnelTarget
     ? `ngrok http ${network.tunnelTarget} --inspect=false${tunnelConfig.publicUrl ? ` --url '${tunnelConfig.publicUrl.replaceAll("'", "'\\''")}'` : ''}` : '';
-  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition } = useMessageSettings();
+  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition, isVim, setVim } = useMessageSettings();
   const [guideVisibility, setGuideVisibility] = useState(readGuideVisibility);
+  const editorColors = useEditorColors();
   const [guideThickness, setGuideThickness] = useState(readGuideThickness);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--sync-guide-opacity', String(guideVisibility / 100));
@@ -158,6 +162,10 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
     </>,
     editor: <>
       <fieldset className="settings-group"><legend>Text size</legend>{size('editor')}{resetSizes}</fieldset>
+      <fieldset className="settings-group"><legend>Keys</legend>
+        <label className="settings-check"><input type="checkbox" checked={isVim} onChange={event => setVim(event.target.checked)} />Vim mode</label>
+        <p className="settings-hint">Vim keys in the source pane. <code>:w</code> saves.</p>
+      </fieldset>
       <fieldset className="settings-group"><legend>Scroll sync</legend>
         {slider('Align at', scrollSyncPosition, 0, setScrollSyncPosition)}
         <p className="settings-hint">Panes line up the same passage this far down the screen, easing to the edges at the very start and end.</p>
@@ -168,6 +176,7 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
         </label>
         {reset('Reset alignment guide', guideVisibility === 60 && guideThickness === 1, () => { setGuideVisibility(60); setGuideThickness(1); })}
       </fieldset>
+      {editorColors}
     </>,
     files: <>
       <fieldset className="settings-group"><legend>Windows</legend><div className="settings-choice">
