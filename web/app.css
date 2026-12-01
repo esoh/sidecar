@@ -1252,7 +1252,7 @@ pre code.pn-code[data-keep-layout] {
 .sync-marker { position: absolute; z-index: 2; left: 0; top: 0; width: 0; height: 0; border-left: 4px solid var(--primary); border-top: 2.5px solid transparent; border-bottom: 2.5px solid transparent; opacity: 0.2; transition: opacity 0.3s; pointer-events: none; }
 .sync-marker[data-active] { opacity: 0.55; }
 .sync-marker::after { content: ''; position: absolute; left: 0; top: -0.5px; width: var(--sync-guide-width, 0px); height: 1px; background: var(--primary); opacity: 0; transition: opacity 0.2s; }
-.sync-marker[data-active]::after { opacity: 0.2; }
+.sync-marker[data-active]::after { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .sync-marker, .sync-marker::after { transition: none; } }
 .source-editor .cm-editor { height: 100%; background: var(--editor-bg); color: var(--foreground); }
 .source-editor :is(.cm-scroller, .cm-content, .cm-gutters) { background: var(--editor-bg); }
