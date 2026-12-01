@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { agentCall, appStatus, ownerDirectory, parseOwner, readRuntime, selectOwner, watchClaude, stateDirectory } from './agent.ts';
-import { isObject, isOwner, ownerKey } from './store.ts';
+import { ownerKey } from './store.ts';
+import { runHook } from './hook.ts';
 import { acquireLock, isAlive } from './owner-lock.ts';
 import { startServer } from './server.ts';
 import { readAppVersion } from './version.ts';
@@ -82,34 +83,6 @@ async function openBrowser(url: string) {
   const child = spawn(program, [url], { stdio: 'ignore', shell: false });
   await new Promise<void>((resolveOpen, reject) => { child.once('error', reject); child.once('exit', code => code === 0 ? resolveOpen() : reject(new Error(`Browser opener exited ${code}`))); });
 }
-export async function forwardHook(agent: string | undefined, payload: unknown): Promise<void> {
-  if (!isObject(payload)) throw new Error('Expected native hook JSON');
-  const owner = { agent, sessionId: payload.session_id };
-  if (!isOwner(owner)) throw new Error('Expected hook agent and native session UUID');
-  if (payload.agent_id) return; // Subagent hooks must not overwrite the original agent's activity.
-  if (agent === 'claude' && payload.hook_event_name === 'MessageDisplay') {
-    await agentCall(ownerKey(owner), '/agent/stream-events', { ownerKey: ownerKey(owner), messageId: payload.message_id, turnId: payload.turn_id, index: payload.index, delta: payload.delta, final: payload.final }).catch(() => {});
-    return;
-  }
-  const events = new Map([
-    ['UserPromptSubmit', 'agent-busy'], ['PreToolUse', 'agent-busy'], ['PostToolUse', 'agent-busy'], ['PostToolUseFailure', 'agent-busy'],
-    ['Stop', 'agent-idle'], ['PermissionRequest', 'agent-waiting'], ['SessionEnd', 'agent-disconnected'], ['SessionStart', 'agent-unknown'],
-    ['PreCompact', 'compaction-started'], ['PostCompact', 'compaction-completed'],
-  ]);
-  if (agent === 'codex') events.set('Interrupt', 'interrupted');
-  else events.set('StopFailure', 'agent-idle');
-  const notification = agent === 'claude' && payload.hook_event_name === 'Notification' ? payload.notification_type : undefined;
-  const event = ['idle_prompt', 'agent_completed'].includes(String(notification)) ? 'agent-idle'
-    : ['permission_prompt', 'agent_needs_input'].includes(String(notification)) ? 'agent-waiting'
-    : typeof payload.hook_event_name === 'string' ? events.get(payload.hook_event_name) : undefined;
-  if (!event) return;
-  const key = ownerKey(owner);
-  if ((await appStatus(key)).state !== 'running') return;
-  await agentCall(key, '/agent/lifecycle', { ownerKey: key, event, ...(typeof payload.turn_id === 'string' ? { turnId: payload.turn_id } : {}) }).catch(error => {
-    // Hooks do not start or block on an app that stopped between status and delivery.
-    process.stderr.write(`Sidecar lifecycle delivery unavailable: ${error instanceof Error ? error.message : 'connection closed'}\n`);
-  });
-}
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, agent: { type: 'string' }, session: { type: 'string' }, owner: { type: 'string' }, file: { type: 'string' }, title: { type: 'string' }, workspace: { type: 'string' }, 'base-branch': { type: 'string' }, document: { type: 'string' }, thread: { type: 'string' }, stdin: { type: 'boolean' }, resume: { type: 'boolean' }, error: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, stream: { type: 'boolean' }, 'public-url': { type: 'string' } } });
   if (values.version) {
@@ -125,9 +98,7 @@ async function main() {
   const output = (value: unknown) => process.stdout.write(JSON.stringify(value) + '\n');
   if (command === 'config') { output(await readTunnelConfig()); return; }
   if (command === 'hook') {
-    const payload = JSON.parse(await stdin());
-    await forwardHook(values.agent, payload);
-    if (values.agent === 'codex' && payload.hook_event_name === 'Stop') output({});
+    await runHook(values.agent);
     return;
   }
   if (command === 'gateway-serve') { await serveGateway(); return; }

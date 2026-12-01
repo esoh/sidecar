@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { startServer } from '../src/server.ts';
-import { forwardHook } from '../src/cli.ts';
+import { forwardHook } from '../src/hook.ts';
 
 // Native transports are disposable; the real observer, Claude hooks and inbox,
 // stream parser and durable store remain in the path under test.

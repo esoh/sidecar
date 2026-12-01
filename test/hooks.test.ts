@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { startServer } from '../src/server.ts';
-import { forwardHook } from '../src/cli.ts';
+import { forwardHook } from '../src/hook.ts';
 import { ownerKey } from '../src/store.ts';
 
 for (const agent of ['codex', 'claude'] as const) {
@@ -23,6 +23,10 @@ for (const agent of ['codex', 'claude'] as const) {
       return (await fetch(server.url + '/api/state', { headers: { Cookie: cookie } })).json();
     };
     assert.equal((await snapshot()).activity, 'unknown');
+    await writeFile(join(directory, 'runtime.json'), JSON.stringify({ url: server.url, instanceId: randomUUID(), ownerKey: key }));
+    await forwardHook(agent, { session_id: owner.sessionId, hook_event_name: 'PreToolUse' });
+    assert.equal((await snapshot()).activity, 'unknown', 'a stale runtime cannot deliver to the replacement viewer');
+    await runtime();
     await forwardHook(agent, { session_id: owner.sessionId, hook_event_name: 'UserPromptSubmit', turn_id: 'current-turn' });
     assert.equal((await snapshot()).activity, 'busy', 'terminal work is busy without a Sidecar request');
     await forwardHook(agent, { session_id: owner.sessionId, hook_event_name: 'Stop', turn_id: 'old-turn' });

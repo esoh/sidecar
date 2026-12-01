@@ -28,6 +28,7 @@ sidecar_revision=$(git -C "$sidecar_stage/app" rev-parse HEAD)
 sidecar_release="$sidecar_install_dir/releases/$sidecar_revision"
 if [ ! -d "$sidecar_release" ]; then
   pnpm --dir "$sidecar_stage/app" install --prod --frozen-lockfile
+  (cd "$sidecar_stage/app" && node_modules/.bin/esbuild scripts/run-hook.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/run-hook.mjs)
   printf '%s\n' "$sidecar_revision" > "$sidecar_stage/app/.sidecar-revision"
   "$sidecar_stage/app/scripts/sidecar" --version
   mv "$sidecar_stage/app" "$sidecar_release"
