@@ -1,5 +1,5 @@
 import { viewerPath } from './viewer-path.ts';
-import { Fragment, createContext, memo, useContext, useMemo, useState, useEffect, useRef, type ReactNode } from 'react';
+import { Fragment, createContext, memo, useContext, useMemo, useState, useEffect, useRef, type ReactNode, type CSSProperties, type SyntheticEvent } from 'react';
 import { BlockRenderer } from '@plannotator/ui/components/BlockRenderer';
 import { MermaidBlock } from '@plannotator/ui/components/MermaidBlock';
 import { GraphvizBlock } from '@plannotator/ui/components/GraphvizBlock';
@@ -12,6 +12,7 @@ import { hasLinkedDocExtension } from '@plannotator/ui/utils/markdownExtensions'
 import { createPortal } from 'react-dom';
 import type { Block } from '@plannotator/ui/types';
 import { revealTarget } from './reveal-target.ts';
+import { canFoldList, groupListItems, type ListItemGroup } from './list-folds.ts';
 import { splitLineSuffix } from './links.ts';
 
 type BlockGroup = ReturnType<typeof groupBlocks>[number];
@@ -69,6 +70,7 @@ export const MarkdownDocument = memo(function MarkdownDocument({
   onSelectionLink,
   linkBase,
   canCollapseHeadings = false,
+  canCollapseLists = false,
   sourceLines = false,
 }: {
   markdown: string;
@@ -81,6 +83,7 @@ export const MarkdownDocument = memo(function MarkdownDocument({
   /** Absolute folder that relative links resolve from; replies resolve from the workspace root. */
   linkBase?: string;
   canCollapseHeadings?: boolean;
+  canCollapseLists?: boolean;
 }) {
   const openLink = useContext(WorkspaceLinks);
   const blocks = useMemo(
@@ -96,6 +99,7 @@ export const MarkdownDocument = memo(function MarkdownDocument({
       }),
     [markdown],
   );
+  const source = useMemo(() => markdown.split('\n'), [markdown]);
   const groups = useMemo(() => canCollapseHeadings ? groupSections(groupBlocks(blocks)) : groupBlocks(blocks), [blocks, canCollapseHeadings]);
   const headings = useMemo(() => buildHeadingSlugMap(blocks), [blocks]);
   const foldIds = useMemo(() => {
@@ -113,13 +117,13 @@ export const MarkdownDocument = memo(function MarkdownDocument({
   }, [blocks, headings]);
   const foldKey = `sidecar-folds:${documentId}`;
   const folded = useMemo(() => {
-    if (!canCollapseHeadings) return new Set<string>();
+    if (!canCollapseHeadings && !canCollapseLists) return new Set<string>();
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(foldKey) ?? '[]');
       if (Array.isArray(saved) && saved.every((value): value is string => typeof value === 'string')) return new Set<string>(saved);
     } catch { /* Folding remains usable without browser storage. */ }
     return new Set<string>();
-  }, [foldKey, canCollapseHeadings]);
+  }, [foldKey, canCollapseHeadings, canCollapseLists]);
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
   function renderBlock(block: Block, orderedIndex?: number | null) {
     const language = block.language?.trim().split(/\s+/, 1)[0]?.toLowerCase();
@@ -152,22 +156,39 @@ export const MarkdownDocument = memo(function MarkdownDocument({
       />,
     );
   }
-  function renderGroups(items: DocumentGroup[]): ReactNode {
+  function saveFold(event: SyntheticEvent<HTMLDetailsElement>, key: string) {
+    if (event.target !== event.currentTarget) return;
+    const isFolded = !event.currentTarget.open;
+    if (folded.has(key) === isFolded) return;
+    if (isFolded) folded.add(key); else folded.delete(key);
+    try { localStorage.setItem(foldKey, JSON.stringify([...folded])); } catch { /* Per-browser reading preference only. */ }
+  }
+  function renderList(items: ListItemGroup[]): ReactNode {
+    return items.map(item => {
+      const style: CSSProperties & { '--list-indent': string } = { '--list-indent': `${(item.block.level ?? 0) * 1.25}rem` };
+      return item.children.length && canFoldList(item.block, source) ? (
+      <details key={item.key} className="document-section document-list" open={!folded.has(item.key)} onToggle={event => saveFold(event, item.key)}>
+        <summary style={style} onClick={event => {
+          if (!window.getSelection()?.isCollapsed) event.preventDefault();
+        }}>{renderBlock(item.block, item.orderedIndex)}</summary>{'\n'}
+        {renderList(item.children)}
+      </details>
+    ) : <Fragment key={item.key}>{renderBlock(item.block, item.orderedIndex)}{'\n'}{renderList(item.children)}</Fragment>;
+    });
+  }
+  function renderGroups(items: DocumentGroup[], context = ''): ReactNode {
+    const occurrences = new Map<string, number>(), sectionOccurrences = new Map<string, number>();
     return items.map(group => {
       if (group.type === 'section' && group.children.length) {
         const key = foldIds.get(group.block.id) ?? JSON.stringify([group.block.level, group.block.content]);
+        const label = JSON.stringify([group.block.level, group.block.content]);
+        const occurrence = sectionOccurrences.get(label) ?? 0;
+        sectionOccurrences.set(label, occurrence + 1);
+        const sectionContext = JSON.stringify([context, label, occurrence]);
         return (
-          <details key={key} className="document-section" open={!folded.has(key)} onToggle={event => {
-            // Native toggles include keyboard use and programmatic link reveals.
-            // Ignore descendant toggles and initial mount events that change nothing.
-            if (event.target !== event.currentTarget) return;
-            const isFolded = !event.currentTarget.open;
-            if (folded.has(key) === isFolded) return;
-            if (isFolded) folded.add(key); else folded.delete(key);
-            try { localStorage.setItem(foldKey, JSON.stringify([...folded])); } catch { /* Per-browser reading preference only. */ }
-          }}>
+          <details key={key} className="document-section" open={!folded.has(key)} onToggle={event => saveFold(event, key)}>
             <summary>{renderBlock(group.block)}</summary>{'\n'}
-            {renderGroups(group.children)}
+            {renderGroups(group.children, sectionContext)}
           </details>
         );
       }
@@ -181,7 +202,7 @@ export const MarkdownDocument = memo(function MarkdownDocument({
       const indices = computeListIndices(group.blocks);
       return (
         <div key={group.key} className="py-1 -mx-2 px-2">
-          {group.blocks.map((block, i) => (
+          {canCollapseLists ? renderList(groupListItems(group.blocks, context, occurrences)) : group.blocks.map((block, i) => (
             <Fragment key={block.id}>
               {renderBlock(block, indices[i])}
               {'\n'}

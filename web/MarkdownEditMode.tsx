@@ -49,7 +49,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
 }) {
   const [mountKey, setMountKey] = useState(0), [seed, setSeed] = useState(markdown), [preview, setPreview] = useState(markdown);
   const [banner, setBanner] = useState(false), [canOverride, setCanOverride] = useState(false);
-  const { scrollSyncPosition } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
+  const { scrollSyncPosition, canCollapseLists } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
   scrollSyncRef.current = scrollSyncPosition;
   const dismissed = useRef(''), disk = useRef({ markdown: diskMarkdown, version: diskVersion });
   disk.current = { markdown: diskMarkdown, version: diskVersion };
@@ -282,7 +282,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
         </div>
         <div className="edit-pane" data-hidden={narrow && pane !== 'preview' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.preview = node; }} />
-          <EditPreview text={preview} documentId={documentId} linkBase={linkBase} quotes={quotes} version={preview === synced.current ? baseVersion.current : undefined}
+          <EditPreview canCollapseLists={canCollapseLists} text={preview} documentId={documentId} linkBase={linkBase} quotes={quotes} version={preview === synced.current ? baseVersion.current : undefined}
             rootRef={previewRoot} scrollRef={previewScroller} rangesRef={previewRanges} onRange={previewRange} onOpenQuote={id => latest.current.onOpenQuote(id)} />
         </div>
       </div>

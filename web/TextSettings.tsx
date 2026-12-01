@@ -7,7 +7,7 @@ import type { CopyFormat } from './message-copy.ts';
 import { api, errorText } from './api.ts';
 import type { TunnelConfig } from '../src/tunnel-config.ts';
 
-const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {} });
+const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {} });
 export const useMessageSettings = () => useContext(MessageSettings);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [copyFormat, setCopy] = useState<CopyFormat>(() => {
@@ -19,8 +19,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const value = Number(storage.getItem('sidecar-scroll-sync-position'));
     return storage.getItem('sidecar-scroll-sync-position') && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value / 5) * 5)) : 25;
   });
+  const [canCollapseLists, setCollapseLists] = useState(() => storage.getItem('sidecar-collapse-lists') === 'true');
   const [showIgnoredFiles, setIgnored] = useState(() => storage.getItem('sidecar-show-ignored-files') === 'true');
-  return <MessageSettings.Provider value={{ copyFormat, windowMode, showIgnoredFiles, scrollSyncPosition: syncPercent,
+  return <MessageSettings.Provider value={{ copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent,
     setShowIgnoredFiles: value => { storage.setItem('sidecar-show-ignored-files', String(value)); setIgnored(value); },
     setCopyFormat: value => { storage.setItem('sidecar-copy-format', value); setCopy(value); },
     setWindowMode: value => { storage.setItem('sidecar-window-mode', value); setMode(value); },
@@ -93,7 +94,7 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   }
   const tunnelCommand = tunnelConfig?.provider === 'ngrok' && network?.tunnelTarget
     ? `ngrok http ${network.tunnelTarget} --inspect=false${tunnelConfig.publicUrl ? ` --url '${tunnelConfig.publicUrl.replaceAll("'", "'\\''")}'` : ''}` : '';
-  const { copyFormat, windowMode, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition } = useMessageSettings();
+  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition } = useMessageSettings();
   const [highlightIntensity, setHighlightIntensity] = useState(readHighlightIntensity);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--sidecar-highlight-intensity', `${highlightIntensity}%`);
@@ -127,6 +128,9 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   const reset = (label: string, disabled: boolean, onClick: () => void) => <div className="settings-actions"><button type="button" className="small-button" aria-label={label} disabled={disabled} onClick={onClick}>Reset</button></div>;
   const pages: Record<Category, ReactNode> = {
     reading: <>
+      <fieldset className="settings-group"><legend>Folding</legend>
+        <label className="settings-check"><input type="checkbox" checked={canCollapseLists} onChange={event => setCanCollapseLists(event.target.checked)} />Collapsible lists</label>
+      </fieldset>
       <fieldset className="settings-group"><legend>Text size</legend>{size('document')}{size('conversation')}{resetSizes}</fieldset>
       <fieldset className="settings-group"><legend>Appearance</legend>
         {slider('Text brightness', brightness, 50, setBrightness)}{reset('Reset text brightness', brightness === 100, () => setBrightness(100))}

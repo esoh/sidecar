@@ -25,8 +25,8 @@ const canPaint = () => typeof CSS !== 'undefined' && 'highlights' in CSS && type
  * Highlight API, which leaves the DOM React owns untouched, so the document is patched in place (never remounted)
  * and keeps its scroll position and folded headings.
  */
-export function EditPreview({ text, documentId, linkBase, quotes, version, rootRef, scrollRef, rangesRef, onRange, onOpenQuote }: {
-  text: string; documentId: string; linkBase?: string;
+export function EditPreview({ canCollapseLists, text, documentId, linkBase, quotes, version, rootRef, scrollRef, rangesRef, onRange, onOpenQuote }: {
+  canCollapseLists: boolean; text: string; documentId: string; linkBase?: string;
   quotes: Array<{ id: string; quote: Quote }>;
   /** The version `text` is the source of, or undefined while it holds unsaved edits. */
   version?: string;
@@ -50,7 +50,7 @@ export function EditPreview({ text, documentId, linkBase, quotes, version, rootR
     rangesRef.current = painted;
     CSS.highlights.set(HIGHLIGHT, new Highlight(...[...painted.values()].flat()));
     return () => { if (canPaint()) CSS.highlights.delete(HIGHLIGHT); rangesRef.current = new Map(); };
-  }, [text, quoteKey, version]);
+  }, [text, quoteKey, version, canCollapseLists]);
   const capture = () => {
     const selected = window.getSelection(), root = rootRef.current;
     if (!root || !selected || selected.isCollapsed || !selected.rangeCount) return;
@@ -69,7 +69,7 @@ export function EditPreview({ text, documentId, linkBase, quotes, version, rootR
           const hit = at && [...rangesRef.current].find(([, ranges]) => ranges.some(range => range.comparePoint(at.node, at.offset) === 0));
           if (hit) { event.preventDefault(); onOpenQuote(hit[0]); }
         }}>
-        <MarkdownDocument markdown={text} documentId={documentId} linkBase={linkBase} canCollapseHeadings sourceLines />
+        <MarkdownDocument key={String(canCollapseLists)} markdown={text} documentId={documentId} linkBase={linkBase} canCollapseHeadings canCollapseLists={canCollapseLists} sourceLines />
       </article>
     </div>
   );

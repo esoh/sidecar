@@ -7,7 +7,7 @@ type Side = 'source' | 'preview';
 /** How long a pane the sync just scrolled ignores scroll events (its echo and CodeMirror's height corrections). */
 export const QUIET_MS = 100;
 /** How long the alignment markers stay lit after the last scroll. */
-export const MARKER_MS = 1000;
+export const MARKER_MS = 500;
 
 /**
  * Where in the viewport (0 = top, 1 = bottom) the panes are aligned: `f`, except near the ends of the document, where it
@@ -116,6 +116,7 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     for (const side of ['source', 'preview'] as const) {
       const marker = markers?.[side], { scrollHeight, clientHeight } = heights(side);
       // Kept fully inside the pane, so the ends do not clip it.
+      marker?.style.setProperty('--sync-guide-width', `${Math.max(0, el[side].clientWidth - 4)}px`);
       if (marker && clientHeight) marker.style.transform = `translateY(${Math.min(Math.max(anchorFraction(el[side].scrollTop, scrollHeight, clientHeight, fraction()) * clientHeight - marker.offsetHeight / 2, 0), Math.max(clientHeight - marker.offsetHeight, 0))}px)`;
     }
   };
