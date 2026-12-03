@@ -5453,6 +5453,41 @@ test('Toggling a raw <details> in the preview keeps its summary in place while t
   }
 });
 
+test('Opened raw <details> stay open while the source is edited around and inside them', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSplit(page, 'details-open.md', '## Section 1\n\nIntro.\n\n<details>\n<summary>First</summary>\n\nfirst body\n\n</details>\n\n<details open>\n<summary>Second</summary>\n\nsecond body\n\n</details>\n\nOutro.\n');
+  const details = page.locator('.edit-preview .html-block details'), preview = page.locator('.edit-preview');
+  const states = () => details.evaluateAll(nodes => nodes.map(node => (node as HTMLDetailsElement).open));
+  await details.nth(0).locator('summary').click();
+  await details.nth(1).locator('summary').click();
+  await expect.poll(states).toEqual([true, false]);
+  const type = async (line: string, text: string) => {
+    await page.locator('.cm-line', { hasText: line }).first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(text);
+  };
+  await type('Intro.', ' more');
+  await expect(preview).toContainText('Intro. more');
+  await expect.poll(states).toEqual([true, false]);
+  await type('Intro.', '\n\nA new block above.');
+  await expect(preview).toContainText('A new block above.');
+  await expect.poll(states).toEqual([true, false]);
+  await type('first body', ' edited');
+  await expect(preview).toContainText('first body edited');
+  await expect.poll(states).toEqual([true, false]);
+  await type('<summary>First', ' renamed');
+  await expect(preview).toContainText('First renamed');
+  await expect.poll(states).toEqual([true, false]);
+  // Changing the authored `open` still wins over an earlier click.
+  await details.nth(0).locator('summary').click();
+  await expect.poll(states).toEqual([false, false]);
+  await page.locator('.cm-line').filter({ hasText: /^<details>$/ }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type(' open');
+  await expect.poll(states).toEqual([true, false]);
+});
+
 test('Switching between narrow and wide keeps the panes aligned', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSplit(page, 'sync-narrow.md', syncDoc());

@@ -14,6 +14,7 @@ import type { Block } from '@plannotator/ui/types';
 import { revealTarget } from './reveal-target.ts';
 import { canFoldList, groupListItems, type ListItemGroup } from './list-folds.ts';
 import { splitLineSuffix } from './links.ts';
+import { useKeptDetails } from './keep-details.ts';
 
 type BlockGroup = ReturnType<typeof groupBlocks>[number];
 type SectionGroup = { type: 'section'; block: Block; children: DocumentGroup[] };
@@ -125,6 +126,8 @@ export const MarkdownDocument = memo(function MarkdownDocument({
     return new Set<string>();
   }, [foldKey, canCollapseHeadings, canCollapseLists]);
   const [image, setImage] = useState<{ src: string; alt: string } | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useKeptDetails(content);
   function renderBlock(block: Block, orderedIndex?: number | null) {
     const language = block.language?.trim().split(/\s+/, 1)[0]?.toLowerCase();
     const wrap = (child: ReactNode) => !sourceLines ? child : <span data-source-line={block.startLine} data-block-type={block.type} style={{ display: 'contents' }}>{child}</span>;
@@ -214,7 +217,7 @@ export const MarkdownDocument = memo(function MarkdownDocument({
   }
   return (
     <>
-      <div className="plannotator-content theme-plannotator" onClickCapture={event => {
+      <div ref={content} className="plannotator-content theme-plannotator" onClickCapture={event => {
         if (!(event.target instanceof Element)) return;
         const href = event.target.closest('a[href]')?.getAttribute('href');
         if (!href) return;
