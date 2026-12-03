@@ -5868,6 +5868,41 @@ test('Vim mode edits, undoes, saves with :w, and toggles off keeping text and hi
   expect(await page.evaluate(() => document.cookie)).toContain('sidecar-vim-mode=false');
 });
 
+test('Vim Enter and Backspace stay motions in Markdown while Insert mode still continues lists', async ({ page }) => {
+  const doc = await f.register('vim-enter.md', '- one\n- two\n- three\n- four\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const lines = page.locator('.cm-line');
+  await page.locator('.cm-content').focus();
+  await page.keyboard.type('ggd');
+  await page.keyboard.press('Enter');
+  await expect(lines).toHaveText(['- three', '- four', '']);
+  await page.keyboard.type('P');
+  await expect(lines).toHaveText(['- one', '- two', '- three', '- four', '']);
+  await page.keyboard.type('ggy');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('GP');
+  await expect(lines).toHaveText(['- one', '- two', '- three', '- four', '- one', '- two', '']);
+  await page.keyboard.type('uggV');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('d');
+  await expect(lines).toHaveText(['- three', '- four', '']);
+  await page.keyboard.type('ugg');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  await expect(lines).toHaveText(['- one', ' two', '- three', '- four', '']);
+  await page.keyboard.type('uggllld');
+  await page.keyboard.press('Backspace');
+  await expect(lines.first()).toHaveText('- ne');
+  await page.keyboard.type('A');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('new');
+  await expect(lines.nth(1)).toHaveText('- new');
+});
+
 test('Vim clipboard yanks accept motions, lines and visual selections', async ({ page }) => {
   const doc = await f.register('clipboard.md', 'first word\nsecond\n');
   await page.goto(`${f.url}/?document=${doc.id}`);
