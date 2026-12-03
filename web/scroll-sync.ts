@@ -101,9 +101,10 @@ function buildSegments(view: EditorView, preview: HTMLElement): Segment[] {
  * Keeps the source and preview scrolled to the same passage: whichever pane the user scrolls (or the source while
  * typing) leads. The panes' blocks are measured in pixels, so wrapped paragraphs and images line up. The optional markers
  * are small triangles whose tip is moved to each pane's current alignment line, lit while either pane scrolls. Returns `refresh`
- * (re-measure and re-align now, for a changed alignment line) and `dispose`.
+ * (re-measure and re-align now, for a changed alignment line), `hold` (keep the leader while the divider is dragged, since
+ * the rewrapping panes scroll on their own) and `dispose`.
  */
-export function syncScroll(source: EditorView, preview: HTMLElement, fraction: () => number, markers?: Record<Side, HTMLElement | null>): { refresh: () => void; dispose: () => void } {
+export function syncScroll(source: EditorView, preview: HTMLElement, fraction: () => number, markers?: Record<Side, HTMLElement | null>): { refresh: () => void; hold: (on: boolean) => void; dispose: () => void } {
   const scroller = source.scrollDOM;
   const el = { source: scroller, preview } as Record<Side, HTMLElement>;
   let segments: Segment[] = [], leader: Side = 'source', frame = 0;
@@ -139,9 +140,17 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
   // CodeMirror re-measures its lines (after a font-size change, say) in its own cycle: build again once it has.
   const rebuild = () => { frame = 0; build(); source.requestMeasure({ read: () => null, write: build }); };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(rebuild); };
+  let held = false;
+  const hold = (on: boolean) => {
+    held = on;
+    if (on) return;
+    // Late height corrections from the last rewrap must not take the lead either.
+    quiet.source = quiet.preview = performance.now() + QUIET_MS;
+    build();
+  };
   const onScroll = (side: Side) => () => {
     light();
-    if (performance.now() < quiet[side]) return;
+    if (held || performance.now() < quiet[side]) return;
     leader = side;
     follow(side);
   };
@@ -176,5 +185,5 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     preview.removeEventListener('load', schedule, true);
     resize.disconnect(); mutations.disconnect();
   };
-  return { refresh: build, dispose };
+  return { refresh: build, hold, dispose };
 }
