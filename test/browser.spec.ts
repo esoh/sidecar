@@ -5373,6 +5373,61 @@ test('Resizing the window keeps the panes aligned', async ({ page }) => {
   await expectAligned(page, 'preview');
 });
 
+// A rewrap can leave the anchor between blocks: compare how far the nearest Short line sits from each pane's alignment line instead.
+const shortOffsetGap = (page: Page) => page.evaluate(() => {
+  const pane = (name: string) => document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!;
+  const anchor = (name: string) => pane(name).getBoundingClientRect().top + pane(name).clientHeight * 0.25;
+  const shorts = (name: string) => [...pane(name).querySelectorAll<HTMLElement>(name === 'source' ? '.cm-line' : 'p')].filter(e => /^Short \d+\./.test(e.textContent ?? ''));
+  const near = shorts('source').sort((a, b) => Math.abs(a.getBoundingClientRect().top - anchor('source')) - Math.abs(b.getBoundingClientRect().top - anchor('source')))[0];
+  const twin = shorts('preview').find(e => e.textContent === near.textContent)!;
+  return Math.abs((near.getBoundingClientRect().top - anchor('source')) - (twin.getBoundingClientRect().top - anchor('preview')));
+});
+test('Dragging the divider resizes both panes; the guides track the split and the panes stay aligned', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSplit(page, 'sync-divider.md', syncDoc());
+  await scrollLeader(page, 'preview', 0.5);
+  const divider = page.getByRole('separator', { name: 'Resize editor and preview' });
+  const layout = () => page.evaluate(() => {
+    const panes = [...document.querySelectorAll<HTMLElement>('.edit-pane')], box = document.querySelector('.edit-panes')!.getBoundingClientRect();
+    return { share: panes[0].getBoundingClientRect().width / box.width, left: box.left, width: box.width,
+      guides: panes.map(pane => parseFloat(pane.querySelector<HTMLElement>('.sync-marker')!.style.getPropertyValue('--sync-guide-width')) + 4 - pane.querySelector<HTMLElement>('.cm-scroller, .edit-preview')!.clientWidth) };
+  });
+  const { left, width } = await layout();
+  const grab = (await divider.boundingBox())!, y = grab.y + 300;
+  await page.mouse.move(grab.x + grab.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(left + width * 0.3, y, { steps: 20 });
+  // Mid-drag: the panes have reflowed, the guides fit them and stay lit.
+  await expect.poll(async () => (await layout()).share).toBeCloseTo(0.3, 2);
+  await expect.poll(async () => (await layout()).guides).toEqual([0, 0]);
+  await page.waitForTimeout(700);
+  for (const marker of await page.locator('.sync-marker').all()) expect(await marker.evaluate(el => getComputedStyle(el, '::after').opacity)).not.toBe('0');
+  await expect.poll(() => shortOffsetGap(page)).toBeLessThan(50);
+  // A fast flick, released far from the last frame.
+  await page.mouse.move(left + width * 0.65, y);
+  await page.mouse.up();
+  await expect.poll(async () => (await layout()).share).toBeCloseTo(0.65, 2);
+  await page.mouse.move(left + width * 0.4, y); // released: moving no longer resizes
+  await page.waitForTimeout(400);
+  expect((await layout()).share).toBeCloseTo(0.65, 2);
+  expect((await layout()).guides).toEqual([0, 0]);
+  await expect.poll(() => shortOffsetGap(page)).toBeLessThan(50);
+  await page.mouse.move(left + width * 0.65 + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(0, y); // past the limit
+  await page.mouse.up();
+  await expect.poll(async () => (await layout()).share).toBeCloseTo(0.2, 2);
+  await divider.press('ArrowRight');
+  await expect(divider).toHaveAttribute('aria-valuenow', '22');
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(divider).toHaveAttribute('aria-valuenow', '22');
+  await divider.dblclick();
+  await expect(divider).toHaveAttribute('aria-valuenow', '50');
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect(divider).toHaveCount(0);
+});
+
 const detailsDoc = () => syncDoc().replace('## Section 9\n', `<details>\n<summary>Fold me</summary>\n\n${Array.from({ length: 12 }, (_, i) => `Para ${101 + i} ${'lorem ipsum dolor sit amet '.repeat(24)}\n\n`).join('')}</details>\n\n## Section 9\n`);
 test('Toggling a raw <details> in the preview keeps its summary in place while the source leads, and the source follows', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -5403,18 +5458,9 @@ test('Switching between narrow and wide keeps the panes aligned', async ({ page 
   await openSplit(page, 'sync-narrow.md', syncDoc());
   await placeBlock(page, 'source', 'Para 3 ', 80);
   await expectAligned(page, 'source', 24);
-  // The source rewraps, so its anchor may leave a block: compare how far the nearest Short line sits from each pane's alignment line instead.
-  const offsetGap = () => page.evaluate(() => {
-    const pane = (name: string) => document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!;
-    const anchor = (name: string) => pane(name).getBoundingClientRect().top + pane(name).clientHeight * 0.25;
-    const shorts = (name: string) => [...pane(name).querySelectorAll<HTMLElement>(name === 'source' ? '.cm-line' : 'p')].filter(e => /^Short \d+\./.test(e.textContent ?? ''));
-    const near = shorts('source').sort((a, b) => Math.abs(a.getBoundingClientRect().top - anchor('source')) - Math.abs(b.getBoundingClientRect().top - anchor('source')))[0];
-    const twin = shorts('preview').find(e => e.textContent === near.textContent)!;
-    return Math.abs((near.getBoundingClientRect().top - anchor('source')) - (twin.getBoundingClientRect().top - anchor('preview')));
-  });
   for (const width of [800, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(offsetGap, { timeout: 8000 }).toBeLessThan(50);
+    await expect.poll(() => shortOffsetGap(page), { timeout: 8000 }).toBeLessThan(50);
   }
 });
 

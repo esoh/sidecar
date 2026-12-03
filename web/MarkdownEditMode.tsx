@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { ChangeSet, Prec, Transaction } from '@codemirror/state';
 import { EditorView, ViewPlugin, keymap } from '@codemirror/view';
 import { errorText, saveSource } from './api.ts';
@@ -29,6 +29,11 @@ export type EditModeHandle = {
 };
 type Choice = 'save' | 'discard' | 'cancel';
 type Picked = { quote: Quote; rect: DOMRect } | null;
+
+/** The source pane's share of the split, in percent. */
+const SPLIT_KEY = 'sidecar-edit-split', MIN_SPLIT = 20, MAX_SPLIT = 80;
+const clampSplit = (percent: number) => Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, percent));
+const savedSplit = () => { try { return clampSplit(Number(localStorage.getItem(SPLIT_KEY) || 50) || 50); } catch { return 50; } };
 
 export function MarkdownEditMode({ documentId, linkBase, markdown, version, diskMarkdown, diskVersion, anchor, handleRef, quotes, onSelect, onOpenQuote, onExit, onError, onStatus }: {
   documentId: string; linkBase?: string; markdown: string; version: string;
@@ -61,6 +66,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   const choose = useRef<((choice: Choice) => void) | null>(null);
   const dialog = useRef<HTMLDialogElement>(null), activeId = useRef('');
   const [narrow, setNarrow] = useState(() => innerWidth <= 850), [pane, setPane] = useState<'source' | 'preview'>('source');
+  const [split, setSplit] = useState(savedSplit), panes = useRef<HTMLDivElement>(null);
   const markDirty = (value: boolean) => { dirtyNow.current = value; setDirty(value); };
   const text = () => view.current?.state.doc.toString() ?? '';
 
@@ -246,6 +252,23 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
     sync.current = syncScroll(view.current, previewScroller.current, () => scrollSyncRef.current / 100, markers.current);
     return () => { sync.current?.dispose(); sync.current = null; };
   }, [mountId]);
+  // The drag writes the width straight to the DOM, so the editor and preview are not re-rendered on every move.
+  const dragged = useRef<number | null>(null);
+  const splitAt = (clientX: number) => {
+    const box = panes.current!.getBoundingClientRect();
+    dragged.current = clampSplit((clientX - box.left) / box.width * 100);
+    panes.current!.style.setProperty('--edit-split', `${dragged.current}%`);
+  };
+  const keepSplit = (percent: number) => {
+    setSplit(percent);
+    try { localStorage.setItem(SPLIT_KEY, String(percent)); } catch { /* per-browser convenience only */ }
+  };
+  const endDrag = () => {
+    if (!panes.current?.hasAttribute('data-resizing')) return;
+    panes.current.removeAttribute('data-resizing');
+    if (dragged.current !== null) keepSplit(dragged.current);
+    sync.current?.hold(false);
+  };
   // A new alignment line keeps the leader and re-aligns at once.
   const alignedAt = useRef(scrollSyncPosition);
   useEffect(() => { if (alignedAt.current !== scrollSyncPosition) { alignedAt.current = scrollSyncPosition; sync.current?.refresh(); } }, [scrollSyncPosition]);
@@ -276,7 +299,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
           <button aria-pressed={pane === 'preview'} onClick={() => setPane('preview')}>Preview</button>
         </div>
       )}
-      <div className="edit-panes">
+      <div className="edit-panes" ref={panes} style={{ '--edit-split': `${split}%` } as CSSProperties}>
         <div className="edit-pane" data-hidden={narrow && pane !== 'source' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.source = node; }} />
           <SourceEditor key={mountId} initial={seed} extensions={extensions} isVim={isVim} onChange={typed} viewRef={view} />
@@ -286,6 +309,29 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
           <EditPreview canCollapseLists={canCollapseLists} text={preview} documentId={documentId} linkBase={linkBase} quotes={quotes} version={preview === synced.current ? baseVersion.current : undefined}
             rootRef={previewRoot} scrollRef={previewScroller} rangesRef={previewRanges} onRange={previewRange} onOpenQuote={id => latest.current.onOpenQuote(id)} />
         </div>
+        {!narrow && (
+          <div className="edit-divider" role="separator" tabIndex={0} aria-label="Resize editor and preview" aria-orientation="vertical"
+            aria-valuenow={Math.round(split)} aria-valuemin={MIN_SPLIT} aria-valuemax={MAX_SPLIT}
+            onPointerDown={event => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              dragged.current = null;
+              panes.current!.setAttribute('data-resizing', '');
+              sync.current?.hold(true);
+            }}
+            onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) splitAt(event.clientX); }}
+            // A fast release can land past the last move, so the release position counts too (a plain click moves nothing).
+            onPointerUp={event => { if (dragged.current !== null) splitAt(event.clientX); endDrag(); }}
+            onLostPointerCapture={endDrag}
+            onDoubleClick={() => keepSplit(50)}
+            onKeyDown={event => {
+              const next = { ArrowLeft: split - 2, ArrowRight: split + 2, Home: MIN_SPLIT, End: MAX_SPLIT }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              keepSplit(clampSplit(next));
+            }} />
+        )}
       </div>
       {asking && (
         <dialog ref={dialog} className="markdown-edit-leave" aria-labelledby="edit-leave-title" aria-describedby="edit-leave-desc"
