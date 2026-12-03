@@ -20,6 +20,8 @@ Vim.defineEx('write', 'w', cm => { for (const write of (cm.cm6 as EditorView).st
 // Keep Vim's motion and text-object handling when yanking to the system clipboard.
 Vim.map('\\y', '"+y', 'normal');
 Vim.map('\\y', '"+y', 'visual');
+// The library maps Enter in Normal mode only; as a motion it also works after d, c, y and in Visual mode.
+Vim.mapCommand('<CR>', 'motion', 'moveByLines', { forward: true, toFirstChar: true, linewise: true }, {});
 // Tab indents only while typing; in Vim's other modes it leaves the editor, as Escape then Tab does without Vim.
 const isVimCommand = (view: EditorView) => { const cm = getCM(view); return !!cm && !cm.state.vim?.insertMode; };
 const tab = { ...indentWithTab, run: (view: EditorView) => !isVimCommand(view) && indentWithTab.run!(view), shift: (view: EditorView) => !isVimCommand(view) && indentWithTab.shift!(view) };
@@ -58,7 +60,8 @@ const codeLanguages = [
 // A focusable command surface keeps macOS text entry specific to Insert and Replace.
 const vimInput = new Compartment();
 const vimExtensions = () => [
-  vim({ status: true }),
+  // Above every keymap: Markdown's and the default Enter and Backspace would otherwise act in Normal mode.
+  Prec.highest(vim({ status: true })),
   drawSelection(),
   EditorView.contentAttributes.of({ tabindex: '0' }),
   vimInput.of(Prec.highest(EditorView.editable.of(false))),
