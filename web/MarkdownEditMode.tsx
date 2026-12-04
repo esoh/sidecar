@@ -16,6 +16,8 @@ export type EditModeHandle = {
   save(): Promise<boolean>;
   /** Formats the Markdown with Prettier (loaded on first use) as one undoable edit; never saves. */
   format(): Promise<void>;
+  /** Turns scroll sync between the panes off or back on. */
+  toggleSync(): void;
   /** The editor's current text, to keep it when the document disappears. */
   getText(): string;
   /** Resolves true when edit mode was left (clean, or Save/Discard chosen) and false on Cancel. */
@@ -49,8 +51,8 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   onOpenQuote: (id: string) => void;
   /** `quote` is the pending selection restamped against the saved text (null when discarded or edited away). */
   onExit: (line: number, quote: Quote | null) => void; onError: (message: string) => void;
-  /** Dirty and saving state, shown by the app header's controls. */
-  onStatus: (status: { dirty: boolean; saving: boolean; formatting: boolean }) => void;
+  /** Dirty, saving and scroll-sync state, shown by the app header's controls. */
+  onStatus: (status: { dirty: boolean; saving: boolean; formatting: boolean; synced: boolean }) => void;
 }) {
   const [mountKey, setMountKey] = useState(0), [seed, setSeed] = useState(markdown), [preview, setPreview] = useState(markdown);
   const [banner, setBanner] = useState(false), [canOverride, setCanOverride] = useState(false);
@@ -67,6 +69,8 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   const dialog = useRef<HTMLDialogElement>(null), activeId = useRef('');
   const [narrow, setNarrow] = useState(() => innerWidth <= 850), [pane, setPane] = useState<'source' | 'preview'>('source');
   const [split, setSplit] = useState(savedSplit), panes = useRef<HTMLDivElement>(null);
+  const [isSynced, setSynced] = useState(true), syncedRef = useRef(isSynced);
+  syncedRef.current = isSynced;
   const markDirty = (value: boolean) => { dirtyNow.current = value; setDirty(value); };
   const text = () => view.current?.state.doc.toString() ?? '';
 
@@ -165,14 +169,14 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
     previewRanges.current.get(id)?.[0]?.startContainer.parentElement?.scrollIntoView({ block: 'center' });
   }, [paint]);
   useImperativeHandle(handleRef, () => ({
-    isDirty: () => dirtyNow.current, getText: text, save, format, requestExit, revealQuote,
+    isDirty: () => dirtyNow.current, getText: text, save, format, requestExit, revealQuote, toggleSync: () => setSynced(on => !on),
     pendingQuote: () => view.current ? trackedQuote(view.current.state, baseVersion.current) : null,
     source: () => ({ text: synced.current, version: baseVersion.current }),
   }), [save, format, requestExit, revealQuote]);
   useEffect(() => () => { handleRef.current = null; }, [handleRef]);
 
-  useEffect(() => { onStatus({ dirty, saving: isSaving, formatting }); }, [dirty, isSaving, formatting]);
-  useEffect(() => () => onStatus({ dirty: false, saving: false, formatting: false }), []);
+  useEffect(() => { onStatus({ dirty, saving: isSaving, formatting, synced: isSynced }); }, [dirty, isSaving, formatting, isSynced]);
+  useEffect(() => () => onStatus({ dirty: false, saving: false, formatting: false, synced: true }), []);
   useEffect(() => { if (asking) { dialog.current?.showModal(); dialog.current?.querySelector<HTMLElement>('.primary')?.focus(); } }, [asking]);
   useEffect(() => {
     if (!dirty) return;
@@ -250,8 +254,10 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   useEffect(() => {
     if (!view.current || !previewScroller.current) return;
     sync.current = syncScroll(view.current, previewScroller.current, () => scrollSyncRef.current / 100, markers.current);
+    sync.current.setSynced(syncedRef.current); // Reload remounts the editor; the choice stays
     return () => { sync.current?.dispose(); sync.current = null; };
   }, [mountId]);
+  useEffect(() => { sync.current?.setSynced(isSynced); }, [isSynced]);
   // The drag writes the width straight to the DOM, so the editor and preview are not re-rendered on every move.
   const dragged = useRef<number | null>(null);
   const splitAt = (clientX: number) => {
@@ -284,7 +290,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   }, [mountId]);
 
   return (
-    <div className="markdown-edit-mode" data-narrow={narrow || undefined}>
+    <div className="markdown-edit-mode" data-narrow={narrow || undefined} data-unsynced={!isSynced || undefined}>
       {banner && (
         <p className="markdown-edit-banner" role="alert">
           This file changed on disk.{' '}
