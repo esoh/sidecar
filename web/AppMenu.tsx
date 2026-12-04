@@ -6,11 +6,11 @@ import { settingsShortcut } from './shortcuts.ts';
 
 export type FormatAction = { busy: boolean; disabledReason?: string; run: () => Promise<void> };
 
-// The app bar's one menu: Format (edit mode), the document library and Settings.
-export function AppMenu({ version, format, library, children }: { version?: string; format?: FormatAction | null; library?: boolean; children?: ReactNode }) {
+// The app bar's one menu: scroll sync (edit mode on narrow screens) and Format (edit mode), the document library and Settings.
+export function AppMenu({ version, sync, format, library, children }: { version?: string; sync?: { on: boolean; toggle: () => void } | null; format?: FormatAction | null; library?: boolean; children?: ReactNode }) {
   const [isOpen, setOpen] = useState(false), [isSettingsOpen, setSettingsOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null), returnTo = useRef<HTMLElement | null>(null);
-  const items = () => [...menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []];
+  const items = () => [...menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []].filter(item => item.checkVisibility()); // CSS hides the sync item on wide screens
   const close = (focus = true) => { setOpen(false); if (focus) button.current?.focus(); };
   const openSettings = () => { setOpen(false); setSettingsOpen(true); };
   useEffect(() => { if (isOpen) items()[0]?.focus(); }, [isOpen]);
@@ -49,6 +49,9 @@ export function AppMenu({ version, format, library, children }: { version?: stri
       <Icon name="more" />
     </button>
     {isOpen && <div ref={menu} id="app-menu" className="app-menu" role="menu" aria-label="Menu" onKeyDown={onKeyDown}>
+      {sync && <button role="menuitemcheckbox" className="app-menu-sync" aria-checked={sync.on} onClick={() => { sync.toggle(); close(); }}>
+        <Icon name={sync.on ? 'check' : 'close'} /><span>Sync scroll<small>{sync.on ? 'Editor and preview scroll together' : 'Editor and preview scroll independently'}</small></span>
+      </button>}
       {format && <>
         <button role="menuitem" aria-disabled={formatDisabled || undefined} title={format.disabledReason}
           onClick={async () => { if (formatDisabled) return; await format.run(); close(!!menu.current?.contains(document.activeElement)); }}>

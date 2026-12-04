@@ -8,6 +8,9 @@ type Side = 'source' | 'preview';
 export const QUIET_MS = 100;
 /** How long the alignment markers stay lit after the last scroll. */
 export const MARKER_MS = 500;
+/** How long after a wheel, touch or key a scroll still counts as the user's, while a re-enabled sync waits for one. */
+const GESTURE_MS = 500;
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /**
  * Where in the viewport (0 = top, 1 = bottom) the panes are aligned: `f`, except near the ends of the document, where it
@@ -102,15 +105,23 @@ function buildSegments(view: EditorView, preview: HTMLElement): Segment[] {
  * typing) leads. The panes' blocks are measured in pixels, so wrapped paragraphs and images line up. The optional markers
  * are small triangles whose tip is moved to each pane's current alignment line, lit while either pane scrolls. Returns `refresh`
  * (re-measure and re-align now, for a changed alignment line), `hold` (keep the leader while the divider is dragged, since
- * the rewrapping panes scroll on their own) and `dispose`.
+ * the rewrapping panes scroll on their own), `setSynced` and `dispose`. Turned off, the panes scroll independently; turned
+ * back on, neither moves until the user scrolls one, which then leads.
  */
-export function syncScroll(source: EditorView, preview: HTMLElement, fraction: () => number, markers?: Record<Side, HTMLElement | null>): { refresh: () => void; hold: (on: boolean) => void; dispose: () => void } {
+export function syncScroll(source: EditorView, preview: HTMLElement, fraction: () => number, markers?: Record<Side, HTMLElement | null>): { refresh: () => void; hold: (on: boolean) => void; setSynced: (on: boolean) => void; dispose: () => void } {
   const scroller = source.scrollDOM;
   const el = { source: scroller, preview } as Record<Side, HTMLElement>;
   let segments: Segment[] = [], leader: Side = 'source', frame = 0;
   // A pane the sync just scrolled ignores scroll events for a moment: its own echo, and CodeMirror's height corrections after it.
   const quiet: Record<Side, number> = { source: 0, preview: 0 };
   const heights = (side: Side): Heights => ({ scrollHeight: el[side].scrollHeight, clientHeight: el[side].clientHeight });
+
+  // 'waiting': turned back on, but nothing realigns until the user scrolls.
+  let mode: 'on' | 'waiting' | 'off' = 'on';
+  // What can make the next scroll the user's own, as opposed to layout: a pointer held on a pane (scrollbar drag, selection
+  // autoscroll), or a recent wheel, touch or key. A key that edited the source is typing, not scrolling.
+  let pressed: Side | null = null, gesture: { side: Side; until: number; doc: unknown } | null = null;
+  const userScroll = (side: Side) => pressed === side || (gesture?.side === side && performance.now() < gesture.until && (!gesture.doc || gesture.doc === source.state.doc));
 
   let idle = 0;
   const place = () => {
@@ -136,7 +147,7 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     quiet[to] = performance.now() + QUIET_MS;
   };
   let disposed = false;
-  const build = () => { if (disposed) return; segments = buildSegments(source, preview); follow(leader); place(); };
+  const build = () => { if (disposed) return; segments = buildSegments(source, preview); if (mode === 'on') follow(leader); place(); };
   // CodeMirror re-measures its lines (after a font-size change, say) in its own cycle: build again once it has.
   const rebuild = () => { frame = 0; build(); source.requestMeasure({ read: () => null, write: build }); };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(rebuild); };
@@ -149,10 +160,20 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     build();
   };
   const onScroll = (side: Side) => () => {
+    if (mode === 'waiting' && !held && userScroll(side)) { mode = 'on'; quiet[side] = 0; }
+    if (mode !== 'on') return place();
     light();
     if (held || performance.now() < quiet[side]) return;
     leader = side;
     follow(side);
+  };
+  const setSynced = (on: boolean) => {
+    if (on === (mode !== 'off')) return;
+    mode = on ? 'waiting' : 'off';
+    gesture = null;
+    clearTimeout(idle);
+    for (const marker of Object.values(markers ?? {})) marker?.removeAttribute('data-active');
+    if (on) { segments = buildSegments(source, preview); place(); }
   };
   const onSource = onScroll('source'), onPreview = onScroll('preview');
   // Enter, Backspace, undo and paste are handled on keydown/paste (which suppress beforeinput), so listen for all of them.
@@ -160,8 +181,15 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
   // The pane the user is working in leads, and its quiet window ends so their first wheel ticks are not taken for an echo.
   // Folding a section in the preview resizes it: the click or key that does it makes the preview lead, so it stays put and the source follows.
   // (Not the <details> toggle event: it also fires when a patched preview inserts open sections, which would steal the lead from typing.)
-  const intent = (side: Side) => () => { leader = side; quiet[side] = 0; };
-  const intentEvents = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
+  const intent = (side: Side) => (event: Event) => {
+    leader = side; quiet[side] = 0;
+    if (event.type === 'pointerdown') pressed = side;
+    else if (event.type !== 'keydown' || side === 'source' || SCROLL_KEYS.has((event as KeyboardEvent).key)) gesture = { side, until: performance.now() + GESTURE_MS, doc: event.type === 'keydown' && side === 'source' ? source.state.doc : null };
+  };
+  const release = () => { pressed = null; };
+  const intentEvents = ['pointerdown', 'wheel', 'touchstart', 'touchmove', 'keydown'];
+  const releaseEvents = ['pointerup', 'pointercancel'];
+  for (const type of releaseEvents) window.addEventListener(type, release, true);
   const onIntent = { source: intent('source'), preview: intent('preview') };
   const typingEvents = ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'compositionstart'];
   const resize = new ResizeObserver(schedule), mutations = new MutationObserver(schedule);
@@ -178,6 +206,7 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     disposed = true;
     cancelAnimationFrame(frame); clearTimeout(idle);
     for (const marker of Object.values(markers ?? {})) marker?.removeAttribute('data-active');
+    for (const type of releaseEvents) window.removeEventListener(type, release, true);
     for (const type of intentEvents) for (const side of ['source', 'preview'] as const) el[side].removeEventListener(type, onIntent[side], true);
     scroller.removeEventListener('scroll', onSource);
     preview.removeEventListener('scroll', onPreview);
@@ -185,5 +214,5 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
     preview.removeEventListener('load', schedule, true);
     resize.disconnect(); mutations.disconnect();
   };
-  return { refresh: build, hold, dispose };
+  return { refresh: build, hold, setSynced, dispose };
 }

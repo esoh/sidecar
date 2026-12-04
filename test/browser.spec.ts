@@ -5123,6 +5123,16 @@ test('Phone toggle: one pane with Source | Preview, and switching keeps the pass
     const top = scroller.getBoundingClientRect().top;
     return /^## Heading (11|12|13)$/.test([...scroller.querySelectorAll('.cm-line')].find(line => line.getBoundingClientRect().bottom > top + 1)?.textContent ?? '');
   })).toBe(true);
+  // Scroll sync lives in the menu on a phone.
+  await expect(page.getByRole('button', { name: 'Sync scroll', exact: true })).toBeHidden();
+  const syncItem = page.getByRole('menuitemcheckbox', { name: /^Sync scroll/ });
+  for (const checked of ['true', 'false']) {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(syncItem).toHaveAttribute('aria-checked', checked);
+    await expect(syncItem).toBeFocused();
+    await expect(syncItem).toBeInViewport({ ratio: 1 });
+    await syncItem.click();
+  }
 });
 
 const syncDoc = (image = '') => Array.from({ length: 24 }, (_, i) => `## Section ${i + 1}\n\n${i === 2 ? image : ''}Para ${i + 1} ${'lorem ipsum dolor sit amet '.repeat(24)}\n\nShort ${i + 1}.\n\n`).join('');
@@ -7382,4 +7392,91 @@ test('List fold sync keeps the reading passage when switching phone panes beyond
   await toggle.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(heading).toBeInViewport();
   await expectListFolded(page, 'Parent', '.edit-preview');
+});
+
+// Each pane's scroll position as a fraction of its range: [source, preview].
+const scrollFractions = (page: Page) => page.evaluate(() => ['.cm-scroller', '.edit-preview'].map(selector => {
+  const el = document.querySelector<HTMLElement>(selector)!;
+  return el.scrollTop / (el.scrollHeight - el.clientHeight);
+}));
+async function placePanes(page: Page, source: number, preview: number) {
+  await page.evaluate(fractions => ['.cm-scroller', '.edit-preview'].forEach((selector, i) => {
+    const el = document.querySelector<HTMLElement>(selector)!;
+    el.scrollTop = fractions[i] * (el.scrollHeight - el.clientHeight);
+  }), [source, preview]);
+  await page.waitForTimeout(QUIET_MS + 200);
+}
+async function wheelOver(page: Page, side: 'source' | 'preview', by: number) {
+  await page.locator(side === 'source' ? '.cm-scroller' : '.edit-preview').hover();
+  await page.mouse.wheel(0, by);
+}
+
+for (const [driver, other] of [['source', 'preview'], ['preview', 'source']] as const) {
+  test(`Scroll sync toggle: panes scroll independently while off, and turning it on waits for a scroll in the ${driver}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openSplit(page, `sync-toggle-${driver}.md`, syncDoc());
+    const toggle = page.getByRole('button', { name: 'Sync scroll', exact: true });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    // The menu offers it only on narrow screens; here keyboard focus starts past the hidden item.
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.getByRole('menuitemcheckbox')).toBeHidden();
+    await expect(page.getByRole('menuitem', { name: /^Format/ })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await scrollLeader(page, driver, 0.5);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    for (const [side, still] of [['source', 1], ['preview', 0]] as const) {
+      await page.waitForTimeout(QUIET_MS + 50);
+      const before = await scrollTops(page);
+      await wheelOver(page, side, 600);
+      await expect.poll(async () => (await scrollTops(page))[1 - still]).toBeGreaterThan(before[1 - still] + 100);
+      await page.waitForTimeout(300);
+      expect((await scrollTops(page))[still]).toBe(before[still]);
+    }
+
+    await placePanes(page, 0.2, 0.75);
+    const apart = await scrollTops(page);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(300);
+    expect(await scrollTops(page)).toEqual(apart);
+    // Neither a viewport resize, a divider move, an edit, nor a scroll nobody asked for may realign the panes.
+    const stillApart = async () => {
+      await page.waitForTimeout(500);
+      const [source, preview] = await scrollFractions(page);
+      expect(preview - source).toBeGreaterThan(0.4);
+    };
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await stillApart();
+    await page.getByRole('separator', { name: 'Resize editor and preview' }).press('ArrowLeft');
+    await stillApart();
+    const box = (await page.getByRole('separator', { name: 'Resize editor and preview' }).boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 120, box.y + 100, { steps: 5 });
+    await page.mouse.up();
+    await stillApart();
+    await page.locator('.cm-line').filter({ hasText: /^Para / }).first().click();
+    await page.keyboard.type('typed ');
+    await stillApart();
+    await page.evaluate(() => { for (const selector of ['.cm-scroller', '.edit-preview']) document.querySelector<HTMLElement>(selector)!.scrollTop += 30; });
+    await stillApart();
+
+    // The first scroll drives, and sync stays on from there.
+    await wheelOver(page, driver, 200);
+    await expect.poll(async () => { const [source, preview] = await scrollFractions(page); return Math.abs(preview - source); }).toBeLessThan(0.08);
+    await page.waitForTimeout(QUIET_MS + 50);
+    await scrollLeader(page, other, 0.5);
+  });
+}
+
+test('Scroll sync toggle: keyboard scrolling resumes a waiting sync', async ({ page }) => {
+  await openSplit(page, 'sync-toggle-keys.md', syncDoc());
+  const toggle = page.getByRole('button', { name: 'Sync scroll', exact: true });
+  await toggle.click();
+  await placePanes(page, 0.2, 0.75);
+  await toggle.click();
+  await page.getByRole('article', { name: 'Preview' }).focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => { const [source, preview] = await scrollFractions(page); return Math.abs(preview - source); }).toBeLessThan(0.08);
 });

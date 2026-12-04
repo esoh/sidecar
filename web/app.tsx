@@ -363,7 +363,7 @@ function App() {
   const [editAnchor, setEditAnchor] = useState<number | null>(null), editMode = useRef<EditModeHandle | null>(null), returnLine = useRef<number | null>(null);
   const isEditing = editAnchor !== null, editorQuote = useRef<Quote | null>(null);
   const [unsavedText, setUnsavedText] = useState('');
-  const [editStatus, setEditStatus] = useState({ dirty: false, saving: false, formatting: false });
+  const [editStatus, setEditStatus] = useState({ dirty: false, saving: false, formatting: false, synced: true });
   const hasCarriageReturn = content.markdown.includes('\r');
   const startEditing = () => {
     const top = canvas.current?.getBoundingClientRect().top ?? 0;
@@ -1313,7 +1313,7 @@ function App() {
         </>}
         <AgentStatus state={state} connected={connected} />
         {/* The page's zoom is also in Settings because a phone header has no room for its controls. */}
-        <AppMenu version={state?.appVersion} format={isEditing && !htmlView ? { busy: editStatus.formatting, disabledReason: hasCarriageReturn ? 'This file uses Windows (CRLF) line endings, which Prettier would change.' : undefined, run: async () => { await editMode.current?.format(); } } : null}>
+        <AppMenu version={state?.appVersion} sync={isEditing && !htmlView ? { on: editStatus.synced, toggle: () => editMode.current?.toggleSync() } : null} format={isEditing && !htmlView ? { busy: editStatus.formatting, disabledReason: hasCarriageReturn ? 'This file uses Windows (CRLF) line endings, which Prettier would change.' : undefined, run: async () => { await editMode.current?.format(); } } : null}>
           {htmlView && <ZoomControls zoom={htmlZoom} onZoom={changeHtmlZoom} />}
         </AppMenu>
         <button
@@ -1334,6 +1334,7 @@ function App() {
               title={hasCarriageReturn ? 'This file uses Windows (CRLF) line endings, which the editor would change. Edit it in your own editor.' : 'Edit this document'}>Edit</button>
           : <>
               {editStatus.dirty && <span className="markdown-edit-dirty">● Unsaved</span>}
+              <button className="sidebar-toggle edit-action edit-sync-toggle" aria-pressed={editStatus.synced} title={editStatus.synced ? 'Editor and preview scroll together' : 'Editor and preview scroll independently'} onClick={() => editMode.current?.toggleSync()}>Sync scroll</button>
               <button className="sidebar-toggle edit-action" disabled={!editStatus.dirty || editStatus.saving} onClick={() => { void editMode.current?.save(); }}>Save</button>
               <button className="sidebar-toggle edit-action" onClick={() => { void editMode.current?.requestExit(); }}>Done</button>
             </>)}
