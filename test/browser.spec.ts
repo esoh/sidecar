@@ -38,6 +38,10 @@ async function openSettings(page: Page, category?: 'Reading' | 'Editor' | 'Files
   await expect(dialog).toBeVisible();
   if (category) await dialog.getByRole('button', { name: category, exact: true }).click();
 }
+async function pressSidecarShortcut(page: Page, key: 'c' | 'e' | 'n' | 'p') {
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press(key);
+}
 async function formatViaMenu(page: Page) {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Format/ }).click();
@@ -5792,7 +5796,7 @@ test('selecting in the source pane starts a thread with a source quote', async (
   const sent: any[] = [];
   page.on('request', request => { if (request.url().endsWith('/api/questions') && request.method() === 'POST') sent.push(request.postDataJSON()); });
   await selectEditorText(page, 3, 'Third line has a '.length, '**marker**'.length);
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await pressSidecarShortcut(page, 'n');
   await page.getByLabel('Comment', { exact: true }).fill('What is this?');
   await page.getByRole('button', { name: 'Send comment' }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -6031,7 +6035,7 @@ test('Preview selection: selecting rendered text quotes the source around it', a
     getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
     article.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await pressSidecarShortcut(page, 'n');
   await page.getByLabel('Comment', { exact: true }).fill('Why?');
   await page.getByRole('button', { name: 'Send comment' }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -7479,4 +7483,101 @@ test('Scroll sync toggle: keyboard scrolling resumes a waiting sync', async ({ p
   await page.getByRole('article', { name: 'Preview' }).focus();
   await page.keyboard.press('PageDown');
   await expect.poll(async () => { const [source, preview] = await scrollFractions(page); return Math.abs(preview - source); }).toBeLessThan(0.08);
+});
+
+test('Vim mappings persist and Normal j moves by display row while dj stays linewise', async ({ page }) => {
+  const wrapped = 'word '.repeat(60).trim();
+  const doc = await f.register('vim-mappings.md', wrapped + '\nsecond\nthird\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.getByRole('textbox', { name: 'Vim mappings' }).fill('nnoremap j gj\nset unsupported');
+  await expect(page.getByText('Line 2: expected a key mapping', { exact: false })).toBeVisible();
+  await page.reload();
+  await openSettings(page, 'Editor');
+  const mappings = page.getByRole('textbox', { name: 'Vim mappings' });
+  await expect(mappings).toHaveValue('nnoremap j gj\nset unsupported');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const content = page.locator('.cm-content');
+  await content.locator('.cm-line').first().click();
+  await page.keyboard.type('gg0ji');
+  await page.keyboard.type('X');
+  await page.keyboard.press('Escape');
+  const lines = () => content.locator('.cm-line').allTextContents();
+  await expect.poll(async () => (await lines())[0].indexOf('X')).toBeGreaterThan(0);
+  await page.keyboard.type('gg0dj');
+  await expect.poll(lines).toEqual(['third', '']);
+  await page.keyboard.type('u');
+  await openSettings(page, 'Editor');
+  await mappings.fill('');
+  await page.keyboard.press('Escape');
+  await content.locator('.cm-line').first().click();
+  await page.keyboard.type('gg0ji');
+  await page.keyboard.type('Y');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await lines())[1]).toBe('Ysecond');
+});
+
+test('editor focus chord switches to an open conversation and back', async ({ page }) => {
+  const doc = await f.register('focus-chord.md', 'first\nsecond\n');
+  await page.addInitScript(id => sessionStorage.setItem(`sidecar-thread:${id}`, 'list'), doc.id);
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.locator('.cm-content');
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+  const modifier = await page.evaluate(() => /Mac/.test(navigator.platform) ? 'Meta' : 'Control');
+  const chord = async (key = 'e') => {
+    await page.keyboard.press(`${modifier}+Backslash`);
+    await page.keyboard.press(key);
+  };
+  await editor.focus();
+  await chord();
+  await expect(editor).toBeFocused();
+  await expect(composer).toHaveCount(0);
+  await expect(editor).toHaveText('firstsecond');
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await expect(composer).toBeVisible();
+  await editor.focus();
+  await chord();
+  await expect(composer).toBeFocused();
+  await composer.fill('draft');
+  await chord();
+  await expect(editor).toBeFocused();
+  await expect(composer).toHaveValue('draft');
+  await chord('c');
+  await expect(composer).toBeHidden();
+  await chord('c');
+  await expect(composer).toHaveValue('draft');
+});
+
+test('Markdown reader comment chord uses the selection and Settings lists the shortcuts', async ({ page }) => {
+  const doc = await f.register('reading-shortcut.md', '# Title\n\nSelected passage.');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await expect(page.locator('#document')).toContainText('Selected passage.');
+  const popup = page.getByRole('dialog', { name: 'Comment on selection' });
+  await pressSidecarShortcut(page, 'n');
+  await expect(popup).toHaveCount(0);
+  await select(page, 'Selected passage.');
+  await pressSidecarShortcut(page, 'n');
+  await expect(popup.getByTestId('selection-preview')).toHaveText('Selected passage.');
+  await expect(popup.getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await openSettings(page);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+  for (const key of ['C', 'E', 'N', 'P']) await expect(settings.getByText(new RegExp('then ' + key + '$'))).toBeVisible();
+});
+
+test('comment chord captures a Vim visual selection directly from the editor', async ({ page }) => {
+  const doc = await f.register('vim-comment.md', 'First line.\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('gg0vllll');
+  await pressSidecarShortcut(page, 'n');
+  await expect(page.getByRole('dialog', { name: 'Comment on selection' }).getByTestId('selection-preview')).toHaveText('First');
 });

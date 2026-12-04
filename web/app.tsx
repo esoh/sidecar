@@ -29,7 +29,7 @@ import { DocumentLibrary } from './DocumentLibrary.tsx';
 import { SettingsProvider, useMessageSettings } from './TextSettings.tsx';
 import { AppMenu } from './AppMenu.tsx';
 import { PinnedWindows, ZoomControls, changesWindowId } from './PinnedWindows.tsx';
-import { conversationShortcut, isConversationShortcut, isFrameShortcut } from './shortcuts.ts';
+import { commentShortcut, conversationShortcut, isConversationShortcut, frameShortcut } from './shortcuts.ts';
 import { DocumentHeader } from './DocumentHeader.tsx';
 import { OriginalDocument } from './OriginalDocument.tsx';
 import { FilesPanel } from './FilesPanel.tsx';
@@ -980,17 +980,46 @@ function App() {
   const toggleConversations = () => isSidebarShown ? setSidebarShown(false) : showConversations();
   const latestToggle = useRef(toggleConversations);
   latestToggle.current = toggleConversations;
+  const latestComment = useRef<(fromFrame?: boolean) => void>(() => {});
+  latestComment.current = (fromFrame = false) => {
+    if (composing || choices || (innerWidth <= 850 && isSidebarShown)) return;
+    if (fromFrame ? htmlPending : selection || htmlPending || editMode.current?.captureSourceSelection()) openComment();
+  };
+  const latestPicker = useRef<() => void>(() => {});
   // Window capture runs before any field, editor or button handler; HTML frames forward the key themselves.
   useEffect(() => {
+    let prefix: number | undefined;
     const key = (event: KeyboardEvent) => {
+      if (prefix !== undefined && ['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) return;
+      if (prefix !== undefined) {
+        window.clearTimeout(prefix);
+        prefix = undefined;
+        if (['c', 'e', 'n', 'p'].includes(event.key) && !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+          event.preventDefault(); event.stopImmediatePropagation();
+          if (event.key === 'c') { latestToggle.current(); return; }
+          if (event.key === 'n') { latestComment.current(); return; }
+          if (event.key === 'p') { latestPicker.current(); return; }
+          const input = document.querySelector<HTMLTextAreaElement>('#conversation-sidebar:not([hidden]) #threads textarea[aria-label="Message"]');
+          if (!input || !editMode.current) return;
+          if (input === document.activeElement) editMode.current.focusSource();
+          else input.focus({ preventScroll: true });
+          return;
+        }
+      }
       if (!isConversationShortcut(event)) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      latestToggle.current();
+      prefix = window.setTimeout(() => { prefix = undefined; }, 1000);
     };
-    const frame = (event: MessageEvent) => { if (isFrameShortcut(event)) latestToggle.current(); };
+    const frame = (event: MessageEvent) => {
+      const action = frameShortcut(event);
+      if (action === 'toggle-conversations') { latestToggle.current(); return; }
+      if (event.source !== frameRef.current?.contentWindow) return;
+      if (action === 'comment-selection') latestComment.current(true);
+      if (action === 'toggle-picker') latestPicker.current();
+    };
     window.addEventListener('keydown', key, true);
     window.addEventListener('message', frame);
-    return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('message', frame); };
+    return () => { window.clearTimeout(prefix); window.removeEventListener('keydown', key, true); window.removeEventListener('message', frame); };
   }, []);
   const attachHtml = (exact: string, selector: string, fingerprint?: string) => {
     if (htmlAbsolute) void attachToConversation({ fileQuote: { path: htmlAbsolute, kind: 'html', exact, selector, ...(fingerprint ? { isElement: true, fingerprint } : {}) } });
@@ -1131,6 +1160,9 @@ function App() {
     return locateFileQuote(entry.data.text, quote) ? null : 'Selection changed';
   };
   const togglePicker = (on: boolean) => { setPicking(on); postBridge({ type: 'picker', on }); };
+  latestPicker.current = () => {
+    if (htmlView && areScriptsEnabled && isBridgeReady) togglePicker(!isPicking);
+  };
   useEffect(() => {
     if (!isPicking) return;
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') togglePicker(false); };
@@ -1320,7 +1352,6 @@ function App() {
           className="sidebar-toggle conversation-toggle"
           aria-label={isSidebarShown ? 'Hide conversations' : 'Show conversations'}
           title={`${isSidebarShown ? 'Hide conversations' : 'Show conversations'} (${conversationShortcut.label})`}
-          aria-keyshortcuts={conversationShortcut.aria}
           aria-expanded={isSidebarShown}
           aria-controls="conversation-sidebar"
           onPointerDown={() => { if (!isSidebarShown) captureSelection(); }}
@@ -1517,7 +1548,7 @@ function App() {
                   onClick={openComment}
                   aria-label="Comment"
                   aria-keyshortcuts={htmlPending ? undefined : 'c'}
-                  title={htmlPending ? 'Comment' : 'Comment (C)'}
+                  title={`Comment (${htmlPending ? '' : 'C or '}${commentShortcut})`}
                 >
                   <Icon name="comment" />
                 </button>

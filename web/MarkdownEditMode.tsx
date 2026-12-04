@@ -18,6 +18,8 @@ export type EditModeHandle = {
   format(): Promise<void>;
   /** Turns scroll sync between the panes off or back on. */
   toggleSync(): void;
+  focusSource(): void;
+  captureSourceSelection(): boolean;
   /** The editor's current text, to keep it when the document disappears. */
   getText(): string;
   /** Resolves true when edit mode was left (clean, or Save/Discard chosen) and false on Cancel. */
@@ -56,7 +58,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
 }) {
   const [mountKey, setMountKey] = useState(0), [seed, setSeed] = useState(markdown), [preview, setPreview] = useState(markdown);
   const [banner, setBanner] = useState(false), [canOverride, setCanOverride] = useState(false);
-  const { scrollSyncPosition, canCollapseLists, isVim } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
+  const { scrollSyncPosition, canCollapseLists, isVim, vimMappings } = useMessageSettings(), scrollSyncRef = useRef(scrollSyncPosition);
   scrollSyncRef.current = scrollSyncPosition;
   const dismissed = useRef(''), disk = useRef({ markdown: diskMarkdown, version: diskVersion });
   disk.current = { markdown: diskMarkdown, version: diskVersion };
@@ -170,6 +172,8 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   }, [paint]);
   useImperativeHandle(handleRef, () => ({
     isDirty: () => dirtyNow.current, getText: text, save, format, requestExit, revealQuote, toggleSync: () => setSynced(on => !on),
+    focusSource: () => view.current?.focus(),
+    captureSourceSelection: () => !!view.current?.hasFocus && report(view.current),
     pendingQuote: () => view.current ? trackedQuote(view.current.state, baseVersion.current) : null,
     source: () => ({ text: synced.current, version: baseVersion.current }),
   }), [save, format, requestExit, revealQuote]);
@@ -193,7 +197,9 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   // A selection in the source pane tracks its range through later edits, so Save & send can restamp it.
   const report = (editor: EditorView) => {
     const picked = selectionQuote(editor, baseVersion.current);
-    if (latest.current.onSelect(picked) !== false && picked) editor.dispatch({ effects: setTracked.of({ from: picked.quote.start, to: picked.quote.end, exact: picked.quote.exact }) });
+    if (latest.current.onSelect(picked) === false || !picked) return false;
+    editor.dispatch({ effects: setTracked.of({ from: picked.quote.start, to: picked.quote.end, exact: picked.quote.exact }) });
+    return true;
   };
   // The preview shows text up to one debounce old: map its offsets onto the editor's current text.
   const previewRange = (range: Range, rendered: string) => {
@@ -308,7 +314,7 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
       <div className="edit-panes" ref={panes} style={{ '--edit-split': `${split}%` } as CSSProperties}>
         <div className="edit-pane" data-hidden={narrow && pane !== 'source' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.source = node; }} />
-          <SourceEditor key={mountId} initial={seed} extensions={extensions} isVim={isVim} onChange={typed} viewRef={view} />
+          <SourceEditor key={mountId} initial={seed} extensions={extensions} isVim={isVim} vimMappings={vimMappings} onChange={typed} viewRef={view} />
         </div>
         <div className="edit-pane" data-hidden={narrow && pane !== 'preview' || undefined}>
           <span className="sync-marker" aria-hidden="true" ref={node => { markers.current.preview = node; }} />

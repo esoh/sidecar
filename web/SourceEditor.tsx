@@ -1,3 +1,4 @@
+import { parseVimMappings } from './vim-mappings.ts';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Compartment, EditorState, Facet, Prec, type Extension } from '@codemirror/state';
 import { EditorView, drawSelection, keymap, type ViewUpdate } from '@codemirror/view';
@@ -68,8 +69,8 @@ const vimExtensions = () => [
 ];
 
 /** One CodeMirror view per mount: Markdown source, history, wrapped lines, no gutter. */
-export function SourceEditor({ initial, extensions, isVim, onChange, viewRef }: {
-  initial: string; extensions: Extension[]; isVim: boolean;
+export function SourceEditor({ initial, extensions, isVim, vimMappings, onChange, viewRef }: {
+  initial: string; extensions: Extension[]; isVim: boolean; vimMappings: string;
   onChange: (update: ViewUpdate) => void;
   viewRef: MutableRefObject<EditorView | null>;
 }) {
@@ -104,5 +105,17 @@ export function SourceEditor({ initial, extensions, isVim, onChange, viewRef }: 
     cm.on('vim-mode-change', setInput);
     return () => cm.off('vim-mode-change', setInput);
   }, [isVim]);
+  useEffect(() => {
+    if (!isVim) return;
+    const { mappings } = parseVimMappings(vimMappings);
+    const cleanup: Array<() => void> = [];
+    for (const mapping of mappings) {
+      for (const context of mapping.contexts) {
+        (mapping.recursive ? Vim.map : Vim.noremap)(mapping.lhs, mapping.rhs, context);
+        cleanup.push(() => Vim.unmap(mapping.lhs, context));
+      }
+    }
+    return () => cleanup.forEach(remove => remove());
+  }, [isVim, vimMappings]);
   return <div className="source-editor" ref={host} />;
 }
