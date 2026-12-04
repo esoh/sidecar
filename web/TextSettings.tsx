@@ -1,3 +1,5 @@
+import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, settingsShortcut } from './shortcuts.ts';
+import { parseVimMappings } from './vim-mappings.ts';
 import { useEditorColors } from './EditorColors.tsx';
 import { isGateway } from './viewer-path.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -8,7 +10,7 @@ import type { CopyFormat } from './message-copy.ts';
 import { api, errorText } from './api.ts';
 import type { TunnelConfig } from '../src/tunnel-config.ts';
 
-const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {}, isVim: false, setVim: (_value: boolean) => {} });
+const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {}, vimMappings: '', setVimMappings: (_value: string) => {}, isVim: false, setVim: (_value: boolean) => {} });
 export const useMessageSettings = () => useContext(MessageSettings);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [copyFormat, setCopy] = useState<CopyFormat>(() => {
@@ -23,7 +25,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [canCollapseLists, setCollapseLists] = useState(() => storage.getItem('sidecar-collapse-lists') === 'true');
   const [showIgnoredFiles, setIgnored] = useState(() => storage.getItem('sidecar-show-ignored-files') === 'true');
   const [isVim, setIsVim] = useState(() => storage.getItem('sidecar-vim-mode') === 'true');
+  const [vimMappings, setMappings] = useState(() => storage.getItem('sidecar-vim-mappings') ?? '');
   return <MessageSettings.Provider value={{ copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent, isVim,
+    vimMappings, setVimMappings: value => { storage.setItem('sidecar-vim-mappings', value); setMappings(value); },
     setVim: value => { storage.setItem('sidecar-vim-mode', String(value)); setIsVim(value); },
     setShowIgnoredFiles: value => { storage.setItem('sidecar-show-ignored-files', String(value)); setIgnored(value); },
     setCopyFormat: value => { storage.setItem('sidecar-copy-format', value); setCopy(value); },
@@ -59,8 +63,8 @@ function readGuideThickness() {
   return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 1;
 }
 
-type Category = 'reading' | 'editor' | 'files' | 'access' | 'about';
-const categories: { id: Category; label: string }[] = [{ id: 'reading', label: 'Reading' }, { id: 'editor', label: 'Editor' }, { id: 'files', label: 'Files' }, { id: 'access', label: 'Access' }, { id: 'about', label: 'About' }];
+type Category = 'reading' | 'editor' | 'files' | 'shortcuts' | 'access' | 'about';
+const categories: { id: Category; label: string }[] = [{ id: 'reading', label: 'Reading' }, { id: 'editor', label: 'Editor' }, { id: 'files', label: 'Files' }, { id: 'shortcuts', label: 'Shortcuts' }, { id: 'access', label: 'Access' }, { id: 'about', label: 'About' }];
 const phoneQuery = '(max-width: 600px)';
 function readCategory(): Category { const saved = storage.getItem('sidecar-settings-category'); return categories.find(entry => entry.id === saved)?.id ?? 'reading'; }
 
@@ -107,7 +111,8 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   }
   const tunnelCommand = tunnelConfig?.provider === 'ngrok' && network?.tunnelTarget
     ? `ngrok http ${network.tunnelTarget} --inspect=false${tunnelConfig.publicUrl ? ` --url '${tunnelConfig.publicUrl.replaceAll("'", "'\\''")}'` : ''}` : '';
-  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition, isVim, setVim } = useMessageSettings();
+  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition, isVim, setVim, vimMappings, setVimMappings } = useMessageSettings();
+  const mappingErrors = parseVimMappings(vimMappings).errors;
   const [guideVisibility, setGuideVisibility] = useState(readGuideVisibility);
   const editorColors = useEditorColors();
   const [guideThickness, setGuideThickness] = useState(readGuideThickness);
@@ -162,9 +167,15 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
     </>,
     editor: <>
       <fieldset className="settings-group"><legend>Text size</legend>{size('editor')}{resetSizes}</fieldset>
-      <fieldset className="settings-group"><legend>Keys</legend>
+      <fieldset className="settings-group"><legend>Vim</legend>
         <label className="settings-check"><input type="checkbox" checked={isVim} onChange={event => setVim(event.target.checked)} />Vim mode</label>
         <p className="settings-hint">Vim keys in the source pane. <code>:w</code> saves.</p>
+        <label>
+          Vim mappings
+          <textarea className="vim-mappings" rows={4} spellCheck={false} autoCapitalize="off"
+            value={vimMappings} placeholder={'nnoremap j gj\nnnoremap k gk'} onChange={event => setVimMappings(event.target.value)} />
+        </label>
+        {mappingErrors.length > 0 && <div role="status" className="settings-hint">{mappingErrors.map(error => <div key={error}>{error}</div>)}</div>}
       </fieldset>
       <fieldset className="settings-group"><legend>Scroll sync</legend>
         {slider('Align at', scrollSyncPosition, 0, setScrollSyncPosition)}
@@ -225,6 +236,15 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
           {networkError && <p role="alert">{networkError}</p>}
         </fieldset>
     </>,
+    shortcuts: <fieldset className="settings-group"><legend>Keyboard shortcuts</legend>
+      {[
+        ['Show or hide conversations', conversationShortcut.label],
+        ['Switch between editor and open conversation', focusConversationShortcut],
+        ['Comment on selected text', commentShortcut],
+        ['Switch HTML selection mode', pickerShortcut],
+        ['Open Settings', settingsShortcut.label],
+      ].map(([label, shortcut]) => <div className="setting-row" key={label}><span>{label}</span><kbd>{shortcut}</kbd></div>)}
+    </fieldset>,
     about: version ? <div className="settings-version">{version}</div> : <p className="settings-hint">No version information.</p>,
   };
   const label = categories.find(entry => entry.id === category)!.label;
@@ -245,7 +265,7 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
         }}>
           {categories.map(entry => <button key={entry.id} type="button" data-category={entry.id} aria-current={entry.id === category ? 'page' : undefined}
             onClick={() => { choose(entry.id); setView('detail'); if (isPhone) setTimeout(() => back.current?.focus()); }}>
-            <Icon name={entry.id} />{entry.label}<span className="settings-chevron"><Icon name="chevronRight" /></span>
+            <Icon name={entry.id === 'shortcuts' ? 'code' : entry.id} />{entry.label}<span className="settings-chevron"><Icon name="chevronRight" /></span>
           </button>)}
         </nav>
         <section className="settings-panel" aria-label={label}>

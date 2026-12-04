@@ -1081,17 +1081,18 @@ test('HTML full page header fits a phone and Chat swaps with the page', async ({
 
 const conversationsShown = (page: import('@playwright/test').Page) => page.locator('.conversation-toggle').getAttribute('aria-expanded');
 
-test('Cmd/Ctrl+Backslash toggles the conversations from a focused field or button, once per press', async ({ page }) => {
+test('Cmd/Ctrl+Backslash then c toggles the conversations from a focused field or button, once per press', async ({ page }) => {
   const owner = f.owners[1];
   await page.goto(`${f.gateway.url}/a/${owner.alias}/?document=${owner.doc.id}`);
   const toggle = page.locator('.conversation-toggle'), input = page.getByLabel('Message', { exact: true });
-  await expect(toggle).toHaveAttribute('aria-keyshortcuts', /^(Meta|Control)\+\\$/);
-  await expect(toggle).toHaveAttribute('title', /\((⌘|Ctrl\+)\\\)$/);
+  await expect(toggle).toHaveAttribute('title', /\((⌘|Ctrl\+)\\ then C\)$/);
   await input.fill('Draft');
   await input.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('c');
   await expect.poll(() => conversationsShown(page)).toBe('false');
   await toggle.focus();
   await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('c');
   await expect.poll(() => conversationsShown(page)).toBe('true');
   await expect(input).toHaveValue('Draft');
   // Auto-repeat, composition and extra modifiers do nothing.
@@ -1103,7 +1104,7 @@ test('Cmd/Ctrl+Backslash toggles the conversations from a focused field or butto
   expect(await conversationsShown(page)).toBe('true');
 });
 
-test('Cmd/Ctrl+Backslash reaches the viewer from inside HTML frames with Run scripts off or on, and forged messages are ignored', async ({ page }) => {
+test('Cmd/Ctrl+Backslash then c reaches the viewer from inside HTML frames with Run scripts off or on, and forged messages are ignored', async ({ page }) => {
   const owner = f.owners[1];
   await writeFile(join(owner.directory, 'form.html'), '<!doctype html><body><input id="field" aria-label="Page field"><button id="go" onclick="document.body.dataset.clicked=\'yes\'">Go</button><script>document.body.dataset.ran = "yes"</script></body>');
   await writeFile(join(owner.directory, 'review.md'), '# Review\n\n[Form](form.html)');
@@ -1113,8 +1114,10 @@ test('Cmd/Ctrl+Backslash reaches the viewer from inside HTML frames with Run scr
   const windowFrame = page.getByRole('dialog', { name: 'File: form.html', exact: true }).frameLocator('iframe');
   await windowFrame.locator('#field').fill('typed');
   await windowFrame.locator('#field').press('ControlOrMeta+Backslash');
+  await page.keyboard.press('c');
   await expect.poll(() => conversationsShown(page)).toBe('false');
   await windowFrame.locator('#field').press('ControlOrMeta+Backslash');
+  await page.keyboard.press('c');
   await expect.poll(() => conversationsShown(page)).toBe('true');
   await expect(windowFrame.locator('#field')).toHaveValue('typed');
   await windowFrame.locator('#go').click();
@@ -1127,6 +1130,7 @@ test('Cmd/Ctrl+Backslash reaches the viewer from inside HTML frames with Run scr
     const before = await conversationsShown(page);
     await frame.locator('#field').click();
     await frame.locator('#field').press('ControlOrMeta+Backslash');
+    await page.keyboard.press('c');
     await expect.poll(() => conversationsShown(page)).toBe(before === 'true' ? 'false' : 'true');
     await page.waitForTimeout(100);
     expect(await conversationsShown(page)).toBe(before === 'true' ? 'false' : 'true');
@@ -1490,24 +1494,32 @@ test('HTML selection modes are icon-only toggles with tooltips, accessible names
   const modes = page.getByRole('group', { name: 'Selection mode' });
   const text = modes.getByRole('button', { name: 'Select text' }), pick = modes.getByRole('button', { name: 'Pick element' });
   for (const button of [text, pick]) { await expect(button).toHaveText(''); await expect(button).toBeDisabled(); await expect(button).toHaveAttribute('title', /Run scripts/); }
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('p');
+  await expect(pick).toBeDisabled();
   await page.getByRole('checkbox', { name: 'Run scripts' }).check();
   await expect(text).toHaveAttribute('aria-pressed', 'true');
   await expect(pick).toHaveAttribute('aria-pressed', 'false');
   await expect(pick).toHaveAttribute('title', /^Pick element/);
   await expect(text).toHaveAttribute('title', /^Select text/);
-  await pick.click();
+  await page.keyboard.press('ControlOrMeta+Backslash');
+  await page.keyboard.press('p');
   await expect(pick).toHaveAttribute('aria-pressed', 'true');
   await expect(text).toHaveAttribute('aria-pressed', 'false');
-  await text.click();
+  const frame = page.frameLocator('.file-preview-frame');
+  await frame.locator('body').press('ControlOrMeta+Backslash');
+  await page.keyboard.press('p');
   await expect(text).toHaveAttribute('aria-pressed', 'true');
   await expect(pick).toHaveAttribute('aria-pressed', 'false');
   // A keyboard selection attaches when Shift is released.
-  const frame = page.frameLocator('.file-preview-frame');
   await frame.locator('h1').evaluate(node => {
     getSelection()!.selectAllChildren(node);
     node.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
   });
   await expect(page.locator('.sidebar .selection-badge')).toHaveText('page.html');
+  await frame.locator('body').press('ControlOrMeta+Backslash');
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog', { name: 'Comment on selection' }).getByRole('textbox')).toBeFocused();
 });
 
 test('an outside-workspace HTML target opens its tab within the click, survives a slow root grant, and offers a link when blocked', async ({ page, context }) => {

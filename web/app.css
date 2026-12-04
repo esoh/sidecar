@@ -1902,3 +1902,5 @@ dialog.settings-dialog { width: min(760px, calc(100vw - 32px)); height: min(560p
 .color-launch:focus-within { outline:2px solid var(--primary); }
 .color-channels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:10px 0; }
 .color-channels label { display:grid; gap:3px; font-size:12px; }
+
+.vim-mappings { display: block; width: 100%; resize: vertical; font-family: monospace; padding: 8px; }

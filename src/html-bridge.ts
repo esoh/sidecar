@@ -1,14 +1,26 @@
-// Cmd+Backslash on a Mac, Ctrl+Backslash elsewhere: shows or hides the conversation sidebar from any focus.
+// Cmd+Backslash, then c (Ctrl+Backslash elsewhere), toggles the conversations.
 // The viewer's own check is isConversationShortcut in web/shortcuts.ts; keep the two in step.
 // Injected into every HTML frame, even with Run scripts off (then the only script its CSP nonce allows).
 // Plain browser JS: no backticks, no "${", and no closing script tag.
 export const shortcutHelper = String.raw`(function () {
 'use strict';
 var isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+var prefix;
 window.addEventListener('keydown', function (event) {
+  if (prefix !== undefined && ['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) return;
+  if (prefix !== undefined) {
+    window.clearTimeout(prefix);
+    prefix = undefined;
+    var action = event.key === 'c' ? 'toggle-conversations' : event.key === 'n' ? 'comment-selection' : event.key === 'p' ? 'toggle-picker' : null;
+    if (action && !event.repeat && !event.isComposing && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      window.parent.postMessage({ sidecar: 'html-shortcut', type: action }, '*');
+      return;
+    }
+  }
   if (event.code !== 'Backslash' || event.repeat || event.isComposing || event.shiftKey || event.altKey || (isMac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return;
   event.preventDefault(); event.stopImmediatePropagation();
-  window.parent.postMessage({ sidecar: 'html-shortcut', type: 'toggle-conversations' }, '*');
+  prefix = window.setTimeout(function () { prefix = undefined; }, 1000);
 }, true);
 // The page's own "which step is showing" (location.hash, also for CSS :target pages): the viewer keeps it in its URL across refreshes.
 // "Missing" is judged once per load (after load, so the page has built its DOM): plain fragments only; #/route and #!route are the page's own.
