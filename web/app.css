@@ -1698,6 +1698,8 @@ dialog.text-settings { width: 410px; max-height: calc(100dvh - 32px); margin: au
 .document-section > summary::after { content: ''; position: absolute; left: -17px; top: 50%; width: 6px; height: 6px; margin-top: -4px; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); pointer-events: none; opacity: 0; }
 .document-section[open] > summary::after { transform: rotate(45deg); }
 .document-section:not([open]) > summary::after, .document-section:hover > summary::after, .document-section > summary:focus-visible::after { opacity: 1; }
+.document-list > summary::before,
+.document-list > summary::after { top: calc(var(--text-sm, .875rem) * var(--leading-relaxed, 1.625) / 2); }
 .document-list > summary::before { left: calc(var(--list-indent) - 32px); }
 .document-list > summary::after { left: calc(var(--list-indent) - 17px); }
 .document-section > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 3px; }
