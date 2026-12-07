@@ -218,6 +218,27 @@ test('Codex activity reads native runtime state without loading, resuming, or se
   assert.ok(methods.every(method => ['initialize', 'initialized', 'thread/read'].includes(method)));
 });
 
+test('agent status samples Codex on demand with no browser tab connected', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sidecar-ds-'));
+  await mkdir(join(root, 'app-server-control'));
+  const path = join(root, 'app-server-control/app-server-control.sock'), http = createServer(), ws = new WebSocketServer({ server: http });
+  await new Promise<void>(resolve => http.listen(path, resolve));
+  const previous = process.env.CODEX_HOME; process.env.CODEX_HOME = root;
+  const owner = { agent: 'codex' as const, sessionId: '019a0000-0000-7000-8000-000000000000' };
+  const host = await startServer({ owner, directory: join(root, 'state'), stateRoot: join(root, 'state') });
+  t.after(async () => { await host.close(); for (const client of ws.clients) client.terminate(); ws.close(); await new Promise<void>(resolve => http.close(() => resolve())); if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; await rm(root, { recursive: true, force: true }); });
+  let status: unknown = { type: 'notLoaded' };
+  ws.on('connection', socket => socket.on('message', data => {
+    const message = JSON.parse(data.toString());
+    if (message.method === 'initialize') socket.send(JSON.stringify({ id: message.id, result: {} }));
+    if (message.method === 'thread/read') socket.send(JSON.stringify({ id: message.id, result: { thread: { id: owner.sessionId, status } } }));
+  }));
+  const token = (await readFile(join(root, 'state/agent-token'), 'utf8')).trim();
+  const read = async () => (await fetch(host.url + '/agent/status', { headers: { 'X-Sidecar-Token': token } })).json();
+  assert.deepEqual([(await read()).online, (await read()).activity], [false, 'disconnected']);
+  status = { type: 'idle' }; await new Promise(resolve => setTimeout(resolve, 2100));
+  assert.deepEqual([(await read()).online, (await read()).activity], [true, 'idle']);
+});
 
 test('Codex captures a complete retry after the interrupted turn ends', async t => {
   const root = await mkdtemp(join(tmpdir(), 'sidecar-retry-'));

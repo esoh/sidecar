@@ -1050,6 +1050,9 @@ pre code.pn-code[data-keep-layout] {
   border-radius: 50%;
   flex-shrink: 0;
 }
+.agent-dot[data-activity='indeterminate'] {
+  background: var(--status-color);
+}
 .agent-dot[data-activity='idle'] {
   --status-color: var(--success);
   background: var(--status-color);
@@ -1906,3 +1909,4 @@ dialog.settings-dialog { width: min(760px, calc(100vw - 32px)); height: min(560p
 .color-channels label { display:grid; gap:3px; font-size:12px; }
 
 .vim-mappings { display: block; width: 100%; resize: vertical; font-family: monospace; padding: 8px; }
+.library-agent-name .agent-indicator { width: 14px; height: 14px; margin-right: 2px; vertical-align: middle; }
