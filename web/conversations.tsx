@@ -1,5 +1,6 @@
+import { resolveThreadShortcut } from './shortcuts.ts';
 import { viewerPath } from './viewer-path.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ProposalCard, ReplyProposalActions, useProposalContext } from './ProposalReview.tsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@plannotator/ui/components/ui/dropdown-menu';
 import { threadMatch } from './thread-search.ts';
@@ -411,6 +412,7 @@ export function age(time: number, now = Date.now()) {
   return `${Math.floor(minutes / 525600)}y`;
 }
 export function ConversationSidebar({
+  resolveButton,
   documentId,
   threads,
   activeId,
@@ -442,6 +444,7 @@ export function ConversationSidebar({
   sendLabel,
   composerRevision = 0,
 }: {
+  resolveButton: Ref<HTMLButtonElement>;
   documentId: string;
   threads: Thread[];
   activeId: string | null;
@@ -582,7 +585,9 @@ export function ConversationSidebar({
       } else if (atBottom.current) node.scrollTop = node.scrollHeight;
       atBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24;
       positions.current.set(active.id, { top: node.scrollTop, isAtBottom: atBottom.current });
-    } else if (previousId.current) filterInput.current?.focus({ preventScroll: true });
+    } else if (previousId.current && (document.activeElement === document.body || document.activeElement?.closest('#conversation-sidebar'))) {
+      filterInput.current?.focus({ preventScroll: true });
+    }
     previousId.current = active?.id ?? null;
   }, [active?.id, deliveredMessages.length, queuedMessages.length, text, isShown]);
   useLayoutEffect(() => {
@@ -690,7 +695,8 @@ export function ConversationSidebar({
             <button
               className={`resolve-button${active.isResolved ? ' is-resolved' : ''}`}
               aria-label={active.isResolved ? 'Reopen thread' : 'Resolve thread'}
-              title={active.isResolved ? 'Reopen thread' : 'Resolve thread'}
+              ref={active.isResolved ? undefined : resolveButton}
+              title={active.isResolved ? 'Reopen thread' : `Resolve thread (${resolveThreadShortcut})`}
               onClick={async () => {
                 try {
                   await api(`/api/threads/${active.id}/resolution`, { isResolved: !active.isResolved });
