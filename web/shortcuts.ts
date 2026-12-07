@@ -7,6 +7,7 @@ export const focusConversationShortcut = `${shortcutPrefix} then E`;
 export const commentShortcut = `${shortcutPrefix} then N`;
 export const syncScrollShortcut = `${shortcutPrefix} then S`;
 export const selectionVisibilityShortcut = `${shortcutPrefix} then H`;
+export const resolveThreadShortcut = `${shortcutPrefix} then R`;
 export const pickerShortcut = `${shortcutPrefix} then P`;
 // Ctrl/Cmd+comma opens Settings (AppMenu accepts either modifier).
 export const settingsShortcut = { label: isMac ? '⌘,' : 'Ctrl+,', aria: 'Meta+, Control+,' };

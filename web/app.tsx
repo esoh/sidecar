@@ -242,7 +242,7 @@ function App() {
       setChoices(null);
       setActiveThreadId(id);
       setActiveMessageId(null);
-      setSidebarShown(true);
+      if (id) setSidebarShown(true);
       if (id) requestAnimationFrame(() => {
         if (document.activeElement === focusBeforeOpen) document.getElementById('conversation-back')?.focus({ preventScroll: true });
       });
@@ -986,6 +986,7 @@ function App() {
     if (fromFrame ? htmlPending : selection || htmlPending || editMode.current?.captureSourceSelection()) openComment();
   };
   const latestPicker = useRef<() => void>(() => {});
+  const resolveButton = useRef<HTMLButtonElement>(null);
   const latestSelectionToggle = useRef<() => void>(() => {});
   latestSelectionToggle.current = () => {
     if (!activeThreadId) return;
@@ -1008,11 +1009,12 @@ function App() {
       if (prefix !== undefined) {
         window.clearTimeout(prefix);
         prefix = undefined;
-        if (['c', 'e', 'h', 'n', 'p', 's'].includes(event.key) && !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+        if (['c', 'e', 'h', 'n', 'p', 'r', 's'].includes(event.key) && !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
           event.preventDefault(); event.stopImmediatePropagation();
           if (event.key === 'c') { latestToggle.current(); return; }
           if (event.key === 'h') { latestSelectionToggle.current(); return; }
           if (event.key === 'n') { latestComment.current(); return; }
+          if (event.key === 'r') { resolveButton.current?.click(); return; }
           if (event.key === 's') { editMode.current?.toggleSync(); return; }
           if (event.key === 'p') { latestPicker.current(); return; }
           const input = document.querySelector<HTMLTextAreaElement>('#conversation-sidebar:not([hidden]) #threads textarea[aria-label="Message"]');
@@ -1499,6 +1501,7 @@ function App() {
           />
         )}
         <ConversationSidebar
+          resolveButton={resolveButton}
           onUnreadChange={setUnreadCount}
           documentId={documentId}
           threads={threads}

@@ -38,7 +38,7 @@ async function openSettings(page: Page, category?: 'Reading' | 'Editor' | 'Files
   await expect(dialog).toBeVisible();
   if (category) await dialog.getByRole('button', { name: category, exact: true }).click();
 }
-async function pressSidecarShortcut(page: Page, key: 'c' | 'e' | 'h' | 'n' | 'p' | 's') {
+async function pressSidecarShortcut(page: Page, key: 'c' | 'e' | 'h' | 'n' | 'p' | 'r' | 's') {
   await page.keyboard.press('ControlOrMeta+Backslash');
   await page.keyboard.press(key);
 }
@@ -7591,7 +7591,7 @@ test('Markdown reader comment chord uses the selection and Settings lists the sh
   await openSettings(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('button', { name: 'Shortcuts', exact: true }).click();
-  for (const key of ['C', 'E', 'H', 'N', 'P', 'S']) await expect(settings.getByText(new RegExp('then ' + key + '$'))).toBeVisible();
+  for (const key of ['C', 'E', 'H', 'N', 'P', 'R', 'S']) await expect(settings.getByText(new RegExp('then ' + key + '$'))).toBeVisible();
 });
 
 test('comment chord captures a Vim visual selection directly from the editor', async ({ page }) => {
@@ -7674,4 +7674,28 @@ test('a wrapped sublist chevron aligns with the parent’s first line', async ({
   expect(measurements.lines).toBeGreaterThan(1);
   expect(Math.abs(measurements.chevron - measurements.firstLineCenter)).toBeLessThan(1);
   expect(measurements.target).toBe(measurements.chevron);
+});
+
+test('resolve thread chord returns to the list and preserves source editor focus', async ({ page }) => {
+  const doc = await f.register('resolve-shortcut.md', '# Notes\n\nSource text.');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  const input = page.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('Review this');
+  await input.press('Enter');
+  await expect(page.getByRole('log')).toContainText('Review this');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editor = page.locator('.cm-content');
+  await editor.focus();
+  await pressSidecarShortcut(page, 'r');
+  await expect(page.getByRole('searchbox', { name: 'Search threads' })).toBeVisible();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveText('# NotesSource text.');
+  await page.getByLabel('Thread status').click();
+  await page.getByRole('menuitemradio', { name: 'Resolved', exact: true }).click();
+  await page.locator('[data-thread-id]').click();
+  await expect(page.getByRole('button', { name: 'Reopen thread' })).toBeVisible();
+  await editor.focus();
+  await pressSidecarShortcut(page, 'r');
+  await expect(page.getByRole('button', { name: 'Reopen thread' })).toBeVisible();
+  await expect(editor).toBeFocused();
 });

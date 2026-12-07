@@ -1,4 +1,4 @@
-import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, selectionVisibilityShortcut, settingsShortcut, syncScrollShortcut } from './shortcuts.ts';
+import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, resolveThreadShortcut, selectionVisibilityShortcut, settingsShortcut, syncScrollShortcut } from './shortcuts.ts';
 import { parseVimMappings } from './vim-mappings.ts';
 import { useEditorColors } from './EditorColors.tsx';
 import { isGateway } from './viewer-path.ts';
@@ -240,6 +240,7 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
       {[
         ['Show or hide conversations', conversationShortcut.label],
         ['Focus editor or switch to an open conversation', focusConversationShortcut],
+        ['Resolve the active thread', resolveThreadShortcut],
         ['Show or hide all selections in the open thread', selectionVisibilityShortcut],
         ['Comment on selected text', commentShortcut],
         ['Switch HTML selection mode', pickerShortcut],
