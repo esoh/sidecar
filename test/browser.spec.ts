@@ -7656,3 +7656,22 @@ test('editor focus chord keeps the viewport and only relocates an offscreen care
     expect((await caret()).head).not.toBe(first.head);
   }
 });
+
+test('a wrapped sublist chevron aligns with the parent’s first line', async ({ page }) => {
+  const parent = 'Review the admission checks before changing how the queue handles callers. This parent item wraps across several lines so the fold control stays beside the opening line.';
+  const doc = await f.register('chevron-alignment.md', `## Collapsible list\n\n- ${parent}\n  - Confirm the route.\n  - Verify the saved session.\n`);
+  await page.setViewportSize({ width: 1000, height: 560 });
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await enableListFolds(page);
+  const summary = listSummary(page, parent);
+  await summary.hover();
+  const measurements = await summary.evaluate(el => {
+    const text = el.querySelector('.leading-relaxed')!;
+    const lineHeight = parseFloat(getComputedStyle(text).lineHeight);
+    const firstLineCenter = text.getBoundingClientRect().top - el.getBoundingClientRect().top + lineHeight / 2;
+    return { lines: text.getBoundingClientRect().height / lineHeight, firstLineCenter, chevron: parseFloat(getComputedStyle(el, '::after').top), target: parseFloat(getComputedStyle(el, '::before').top) };
+  });
+  expect(measurements.lines).toBeGreaterThan(1);
+  expect(Math.abs(measurements.chevron - measurements.firstLineCenter)).toBeLessThan(1);
+  expect(measurements.target).toBe(measurements.chevron);
+});
