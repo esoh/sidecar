@@ -38,7 +38,7 @@ async function openSettings(page: Page, category?: 'Reading' | 'Editor' | 'Files
   await expect(dialog).toBeVisible();
   if (category) await dialog.getByRole('button', { name: category, exact: true }).click();
 }
-async function pressSidecarShortcut(page: Page, key: 'c' | 'e' | 'n' | 'p') {
+async function pressSidecarShortcut(page: Page, key: 'c' | 'e' | 'h' | 'n' | 'p' | 's') {
   await page.keyboard.press('ControlOrMeta+Backslash');
   await page.keyboard.press(key);
 }
@@ -1161,6 +1161,12 @@ test('each agent selection has a persistent eye, stable reply link, and independ
   await badges.first().getByRole('button', { name: 'Hide selection', exact: true }).click();
   await expect(badges.first().getByRole('button', { name: 'Show selection', exact: true })).toBeVisible();
   await expect(page.locator('#document mark')).toHaveText('Second passage.');
+  await pressSidecarShortcut(page, 'h');
+  await expect(badges.getByRole('button', { name: 'Show selection', exact: true })).toHaveCount(2);
+  await expect(page.locator('#document mark')).toHaveCount(0);
+  await pressSidecarShortcut(page, 'h');
+  await expect(badges.getByRole('button', { name: 'Hide selection', exact: true })).toHaveCount(2);
+  await badges.first().getByRole('button', { name: 'Hide selection', exact: true }).click();
   await page.getByRole('log').getByRole('link', { name: 'first', exact: true }).click();
   await expect(badges.first()).toHaveAttribute('data-active', 'true');
   await expect(page.locator('#document mark')).toHaveText('Second passage.');
@@ -7477,9 +7483,13 @@ for (const [driver, other] of [['source', 'preview'], ['preview', 'source']] as 
 test('Scroll sync toggle: keyboard scrolling resumes a waiting sync', async ({ page }) => {
   await openSplit(page, 'sync-toggle-keys.md', syncDoc());
   const toggle = page.getByRole('button', { name: 'Sync scroll', exact: true });
-  await toggle.click();
+  await pressSidecarShortcut(page, 's');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await placePanes(page, 0.2, 0.75);
-  await toggle.click();
+  const apart = await scrollTops(page);
+  await pressSidecarShortcut(page, 's');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(await scrollTops(page)).toEqual(apart);
   await page.getByRole('article', { name: 'Preview' }).focus();
   await page.keyboard.press('PageDown');
   await expect.poll(async () => { const [source, preview] = await scrollFractions(page); return Math.abs(preview - source); }).toBeLessThan(0.08);
@@ -7531,7 +7541,7 @@ test('editor focus chord switches to an open conversation and back', async ({ pa
     await page.keyboard.press(`${modifier}+Backslash`);
     await page.keyboard.press(key);
   };
-  await editor.focus();
+  await page.getByRole('button', { name: 'Done', exact: true }).focus();
   await chord();
   await expect(editor).toBeFocused();
   await expect(composer).toHaveCount(0);
@@ -7547,6 +7557,21 @@ test('editor focus chord switches to an open conversation and back', async ({ pa
   await expect(composer).toHaveValue('draft');
   await chord('c');
   await expect(composer).toBeHidden();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'Menu', exact: true })).toBeVisible();
+  await chord();
+  await expect(editor).toBeFocused();
+  await expect(composer).toBeHidden();
+  await openSettings(page, 'Editor');
+  const mappings = page.getByRole('textbox', { name: 'Vim mappings' });
+  await mappings.focus();
+  await chord();
+  await expect(mappings).toBeFocused();
+  await expect(mappings).toHaveValue('e');
+  await chord('c');
+  await expect(mappings).toHaveValue('ec');
+  await expect(composer).toBeHidden();
+  await page.keyboard.press('Escape');
   await chord('c');
   await expect(composer).toHaveValue('draft');
 });
@@ -7566,7 +7591,7 @@ test('Markdown reader comment chord uses the selection and Settings lists the sh
   await openSettings(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('button', { name: 'Shortcuts', exact: true }).click();
-  for (const key of ['C', 'E', 'N', 'P']) await expect(settings.getByText(new RegExp('then ' + key + '$'))).toBeVisible();
+  for (const key of ['C', 'E', 'H', 'N', 'P', 'S']) await expect(settings.getByText(new RegExp('then ' + key + '$'))).toBeVisible();
 });
 
 test('comment chord captures a Vim visual selection directly from the editor', async ({ page }) => {
@@ -7580,4 +7605,54 @@ test('comment chord captures a Vim visual selection directly from the editor', a
   await page.keyboard.type('gg0vllll');
   await pressSidecarShortcut(page, 'n');
   await expect(page.getByRole('dialog', { name: 'Comment on selection' }).getByTestId('selection-preview')).toHaveText('First');
+});
+
+test('editor focus chord keeps the viewport and only relocates an offscreen caret', async ({ page }) => {
+  const source = Array.from({ length: 100 }, (_, index) => `Row ${String(index).padStart(3, '0')} — some text`).join('\n\n');
+  await page.addInitScript(() => { document.cookie = 'sidecar-vim-mode=true; path=/'; });
+  await openSplit(page, 'focus-visible-caret.md', '# Section 1\n\n' + source);
+  const chord = (key: 's' | 'e') => page.evaluate(key => {
+    const target = document.activeElement!;
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Backslash', key: '\\', metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  }, key);
+  await chord('s');
+  await page.getByRole('button', { name: 'Hide conversations' }).click();
+  const editor = page.locator('.cm-content'), scroller = page.locator('.cm-scroller');
+  const done = page.getByRole('button', { name: 'Done', exact: true });
+  const scrollTop = () => scroller.evaluate(el => el.scrollTop);
+  const caret = () => editor.evaluate(el => {
+    const { view } = (el as HTMLElement & {
+      cmTile: { root: { view: import('@codemirror/view').EditorView } };
+    }).cmTile.root;
+    const { head } = view.state.selection.main;
+    const box = view.coordsAtPos(head);
+    const bounds = view.scrollDOM.getBoundingClientRect();
+    return { head, visible: !!box && box.bottom > bounds.top && box.top < bounds.bottom };
+  });
+  await editor.focus();
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+  await page.keyboard.type('gg0l');
+  const first = await caret();
+  expect(first.visible).toBe(true);
+  await done.focus();
+  await chord('e');
+  await expect(editor).toBeFocused();
+  expect(await caret()).toEqual(first);
+
+  for (const scroll of [0.7, 0.2]) {
+    await done.focus();
+    await scroller.evaluate(async (el, fraction) => {
+      el.scrollTop = el.scrollHeight * fraction;
+      // CodeMirror remeasures newly visible rows after the scroll event.
+      for (let i = 0; i < 3; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    }, scroll);
+    const before = await scrollTop();
+    await chord('e');
+    await expect(editor).toBeFocused();
+    await expect.poll(async () => (await caret()).visible).toBe(true);
+    expect(await scrollTop()).toBe(before);
+    expect((await caret()).head).not.toBe(first.head);
+  }
 });

@@ -7,7 +7,7 @@ import { EditPreview, previewTopLine, scrollPreviewToLine } from './EditPreview.
 import { SourceEditor, vimWrite } from './SourceEditor.tsx';
 import { syncScroll } from './scroll-sync.ts';
 import { useMessageSettings } from './TextSettings.tsx';
-import { applyExternalText, minimalChange, quoteMarks, revealRange, selectionQuote, setQuoteMarks, setTracked, trackedQuote, trackedRange } from './editor-view.ts';
+import { applyExternalText, focusVisibleCaret, minimalChange, quoteMarks, revealRange, selectionQuote, setQuoteMarks, setTracked, trackedQuote, trackedRange } from './editor-view.ts';
 import { freshQuote, locateQuote, sourceQuote } from './selection.ts';
 import { rangeToSource } from './source-dom.ts';
 
@@ -172,7 +172,10 @@ export function MarkdownEditMode({ documentId, linkBase, markdown, version, disk
   }, [paint]);
   useImperativeHandle(handleRef, () => ({
     isDirty: () => dirtyNow.current, getText: text, save, format, requestExit, revealQuote, toggleSync: () => setSynced(on => !on),
-    focusSource: () => view.current?.focus(),
+    focusSource: () => {
+      setPane('source');
+      requestAnimationFrame(() => { if (view.current) focusVisibleCaret(view.current); });
+    },
     captureSourceSelection: () => !!view.current?.hasFocus && report(view.current),
     pendingQuote: () => view.current ? trackedQuote(view.current.state, baseVersion.current) : null,
     source: () => ({ text: synced.current, version: baseVersion.current }),
