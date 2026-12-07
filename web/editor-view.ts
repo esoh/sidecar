@@ -8,6 +8,24 @@ export function revealRange(view: EditorView, from: number, to: number): void {
   view.dispatch({ effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: 'center' }) });
 }
 
+/** Focus without returning to a caret left outside the visible editor. */
+export function focusVisibleCaret(view: EditorView): void {
+  const { main } = view.state.selection;
+  if (main.empty) {
+    const { top, bottom, left, right } = view.scrollDOM.getBoundingClientRect();
+    const caret = view.coordsAtPos(main.head, main.assoc < 0 ? -1 : 1);
+    const above = caret ? caret.bottom <= top : view.documentTop + view.lineBlockAt(main.head).top < top;
+    if (bottom > top && (caret ? above || caret.top >= bottom : true)) {
+      const column = main.head - view.state.doc.lineAt(main.head).from;
+      const x = caret?.left ?? view.contentDOM.getBoundingClientRect().left + column * view.defaultCharacterWidth;
+      const inset = Math.min(view.defaultLineHeight / 2, (bottom - top) / 2);
+      const head = view.posAtCoords({ x: Math.max(left + 1, Math.min(right - 1, x)), y: above ? top + inset : bottom - inset }, false);
+      view.dispatch({ selection: EditorSelection.cursor(head) });
+    }
+  }
+  view.focus();
+}
+
 export function minimalChange(from: string, to: string): { from: number; to: number; insert: string } | null {
   if (from === to) return null;
   const max = Math.min(from.length, to.length);

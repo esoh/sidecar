@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Icon } from './conversations.tsx';
 import { TextSettings } from './TextSettings.tsx';
 import { libraryPath } from './viewer-path.ts';
-import { settingsShortcut } from './shortcuts.ts';
+import { settingsShortcut, syncScrollShortcut } from './shortcuts.ts';
 
 export type FormatAction = { busy: boolean; disabledReason?: string; run: () => Promise<void> };
 
@@ -49,7 +49,7 @@ export function AppMenu({ version, sync, format, library, children }: { version?
       <Icon name="more" />
     </button>
     {isOpen && <div ref={menu} id="app-menu" className="app-menu" role="menu" aria-label="Menu" onKeyDown={onKeyDown}>
-      {sync && <button role="menuitemcheckbox" className="app-menu-sync" aria-checked={sync.on} onClick={() => { sync.toggle(); close(); }}>
+      {sync && <button role="menuitemcheckbox" className="app-menu-sync" title={`Sync scroll (${syncScrollShortcut})`} aria-checked={sync.on} onClick={() => { sync.toggle(); close(); }}>
         <Icon name={sync.on ? 'check' : 'close'} /><span>Sync scroll<small>{sync.on ? 'Editor and preview scroll together' : 'Editor and preview scroll independently'}</small></span>
       </button>}
       {format && <>

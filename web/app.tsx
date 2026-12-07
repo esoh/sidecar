@@ -29,7 +29,7 @@ import { DocumentLibrary } from './DocumentLibrary.tsx';
 import { SettingsProvider, useMessageSettings } from './TextSettings.tsx';
 import { AppMenu } from './AppMenu.tsx';
 import { PinnedWindows, ZoomControls, changesWindowId } from './PinnedWindows.tsx';
-import { commentShortcut, conversationShortcut, isConversationShortcut, frameShortcut } from './shortcuts.ts';
+import { commentShortcut, conversationShortcut, isConversationShortcut, frameShortcut, syncScrollShortcut } from './shortcuts.ts';
 import { DocumentHeader } from './DocumentHeader.tsx';
 import { OriginalDocument } from './OriginalDocument.tsx';
 import { FilesPanel } from './FilesPanel.tsx';
@@ -986,23 +986,42 @@ function App() {
     if (fromFrame ? htmlPending : selection || htmlPending || editMode.current?.captureSourceSelection()) openComment();
   };
   const latestPicker = useRef<() => void>(() => {});
+  const latestSelectionToggle = useRef<() => void>(() => {});
+  latestSelectionToggle.current = () => {
+    if (!activeThreadId) return;
+    const selections = selectedMessages.filter(({ thread }) => thread.id === activeThreadId);
+    if (!selections.length) return;
+    const isVisible = !selections.some(({ selection }) => selection.isVisible);
+    void api(`/api/threads/${activeThreadId}/selections`, { isVisible })
+      .then(() => setError(''), reason => setError(errorText(reason)));
+  };
   // Window capture runs before any field, editor or button handler; HTML frames forward the key themselves.
   useEffect(() => {
     let prefix: number | undefined;
     const key = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog:modal')) {
+        window.clearTimeout(prefix);
+        prefix = undefined;
+        return;
+      }
       if (prefix !== undefined && ['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) return;
       if (prefix !== undefined) {
         window.clearTimeout(prefix);
         prefix = undefined;
-        if (['c', 'e', 'n', 'p'].includes(event.key) && !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+        if (['c', 'e', 'h', 'n', 'p', 's'].includes(event.key) && !event.isComposing && !event.repeat && !event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
           event.preventDefault(); event.stopImmediatePropagation();
           if (event.key === 'c') { latestToggle.current(); return; }
+          if (event.key === 'h') { latestSelectionToggle.current(); return; }
           if (event.key === 'n') { latestComment.current(); return; }
+          if (event.key === 's') { editMode.current?.toggleSync(); return; }
           if (event.key === 'p') { latestPicker.current(); return; }
           const input = document.querySelector<HTMLTextAreaElement>('#conversation-sidebar:not([hidden]) #threads textarea[aria-label="Message"]');
-          if (!input || !editMode.current) return;
-          if (input === document.activeElement) editMode.current.focusSource();
-          else input.focus({ preventScroll: true });
+          const editor = editMode.current;
+          if (!editor) return;
+          if (!input || input === document.activeElement) {
+            if (innerWidth <= 850) setSidebarShown(false);
+            editor.focusSource();
+          } else input.focus({ preventScroll: true });
           return;
         }
       }
@@ -1011,6 +1030,7 @@ function App() {
       prefix = window.setTimeout(() => { prefix = undefined; }, 1000);
     };
     const frame = (event: MessageEvent) => {
+      if (document.querySelector('dialog:modal')) return;
       const action = frameShortcut(event);
       if (action === 'toggle-conversations') { latestToggle.current(); return; }
       if (event.source !== frameRef.current?.contentWindow) return;
@@ -1365,7 +1385,7 @@ function App() {
               title={hasCarriageReturn ? 'This file uses Windows (CRLF) line endings, which the editor would change. Edit it in your own editor.' : 'Edit this document'}>Edit</button>
           : <>
               {editStatus.dirty && <span className="markdown-edit-dirty">● Unsaved</span>}
-              <button className="sidebar-toggle edit-action edit-sync-toggle" aria-pressed={editStatus.synced} title={editStatus.synced ? 'Editor and preview scroll together' : 'Editor and preview scroll independently'} onClick={() => editMode.current?.toggleSync()}>Sync scroll</button>
+              <button className="sidebar-toggle edit-action edit-sync-toggle" aria-pressed={editStatus.synced} title={`Sync scroll (${syncScrollShortcut})`} onClick={() => editMode.current?.toggleSync()}>Sync scroll</button>
               <button className="sidebar-toggle edit-action" disabled={!editStatus.dirty || editStatus.saving} onClick={() => { void editMode.current?.save(); }}>Save</button>
               <button className="sidebar-toggle edit-action" onClick={() => { void editMode.current?.requestExit(); }}>Done</button>
             </>)}

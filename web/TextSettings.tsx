@@ -1,4 +1,4 @@
-import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, settingsShortcut } from './shortcuts.ts';
+import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, selectionVisibilityShortcut, settingsShortcut, syncScrollShortcut } from './shortcuts.ts';
 import { parseVimMappings } from './vim-mappings.ts';
 import { useEditorColors } from './EditorColors.tsx';
 import { isGateway } from './viewer-path.ts';
@@ -239,9 +239,11 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
     shortcuts: <fieldset className="settings-group"><legend>Keyboard shortcuts</legend>
       {[
         ['Show or hide conversations', conversationShortcut.label],
-        ['Switch between editor and open conversation', focusConversationShortcut],
+        ['Focus editor or switch to an open conversation', focusConversationShortcut],
+        ['Show or hide all selections in the open thread', selectionVisibilityShortcut],
         ['Comment on selected text', commentShortcut],
         ['Switch HTML selection mode', pickerShortcut],
+        ['Toggle editor and preview scroll sync', syncScrollShortcut],
         ['Open Settings', settingsShortcut.label],
       ].map(([label, shortcut]) => <div className="setting-row" key={label}><span>{label}</span><kbd>{shortcut}</kbd></div>)}
     </fieldset>,
