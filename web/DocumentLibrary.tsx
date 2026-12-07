@@ -173,7 +173,7 @@ function AgentRow({ session, sort, now, onError, disabled, onCloseAll, onRemove 
 const activityLabels: Record<string, string> = { idle: 'Idle', busy: 'Busy', waiting: 'Waiting for input', compacting: 'Compacting' };
 function LibraryAgentDot({ session }: { session: LibrarySession }) {
   const label = !session.url ? 'No viewer running' : session.online === false ? 'Offline' : session.online ? `Online · ${activityLabels[session.activity] ?? 'Unknown'}` : 'Status unknown';
-  const activity = session.online ? session.activity : session.online === false ? 'offline' : 'indeterminate';
+  const activity = session.online ? session.activity : session.online === false ? 'offline' : 'unknown';
   return <AgentDot label={label} tip={`${label} (as of last refresh)`} activity={activity} focusable={false} />;
 }
 

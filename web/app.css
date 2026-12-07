@@ -1050,20 +1050,27 @@ pre code.pn-code[data-keep-layout] {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.agent-dot[data-activity='indeterminate'] {
-  background: var(--status-color);
+/* Shape says presence (filled online, outline offline, dashed unknown); colour says activity. */
+.agent-dot[data-activity='offline'],
+.agent-dot[data-activity='disconnected'] {
+  opacity: 0.45;
+}
+.agent-dot[data-activity='unknown'],
+.agent-dot[data-activity='reconnecting'] {
+  border-style: dashed;
 }
 .agent-dot[data-activity='idle'] {
   --status-color: var(--success);
   background: var(--status-color);
 }
-.agent-dot[data-activity='busy'],
-.agent-dot[data-activity='waiting'],
-.agent-dot[data-activity='reconnecting'] {
-  --status-color: oklch(0.8 0.14 85);
-}
 .agent-dot[data-activity='compacting'] {
   --status-color: var(--primary);
+  background: var(--status-color);
+}
+.agent-dot[data-activity='busy'],
+.agent-dot[data-activity='waiting'] {
+  --status-color: oklch(0.8 0.14 85);
+  background: var(--status-color);
 }
 .agent-dot[data-activity='error'] {
   --status-color: oklch(0.75 0.18 25);
@@ -1071,8 +1078,17 @@ pre code.pn-code[data-keep-layout] {
 }
 .agent-dot[data-activity='busy'],
 .agent-dot[data-activity='compacting'] {
-  background: var(--status-color);
   box-shadow: 0 0 7px 1px color-mix(in oklch, var(--status-color) 55%, transparent);
+}
+/* Waiting is the one state that needs the user, so it is the one that moves. */
+.agent-dot[data-activity='waiting'] {
+  animation: agent-dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes agent-dot-pulse {
+  50% { box-shadow: 0 0 0 3px color-mix(in oklch, var(--status-color) 35%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-dot[data-activity='waiting'] { animation: none; box-shadow: 0 0 0 2px color-mix(in oklch, var(--status-color) 45%, transparent); }
 }
 
 .agent-indicator {
@@ -1909,4 +1925,5 @@ dialog.settings-dialog { width: min(760px, calc(100vw - 32px)); height: min(560p
 .color-channels label { display:grid; gap:3px; font-size:12px; }
 
 .vim-mappings { display: block; width: 100%; resize: vertical; font-family: monospace; padding: 8px; }
-.library-agent-name .agent-indicator { width: 14px; height: 14px; margin-right: 2px; vertical-align: middle; }
+.library-agent-name .agent-indicator { width: 16px; height: 16px; margin-right: 4px; vertical-align: middle; }
+.library-agent-name .agent-dot { width: 10px; height: 10px; }
