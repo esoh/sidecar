@@ -40,10 +40,10 @@ export async function agentCall(key: string, path: string, body?: unknown, compa
   if (!response.ok) throw new Error(result.error ?? `Sidecar HTTP ${response.status}`);
   return result;
 }
-export async function appStatus(key: string, directory = ownerDirectory(key)): Promise<any> {
+export async function appStatus(key: string, directory = ownerDirectory(key), { activity = false } = {}): Promise<any> {
   try {
     const runtime = await readRuntime(key, directory);
-    const response = await agentFetch(key, '/agent/status', undefined, undefined, directory);
+    const response = await agentFetch(key, activity ? '/agent/status?activity=1' : '/agent/status', undefined, undefined, directory);
     if (!response.ok) throw new Error(`Sidecar HTTP ${response.status}`);
     const status = await response.json();
     if (status.ownerKey !== key || status.instanceId !== runtime.instanceId) throw new Error('Runtime identity mismatch');

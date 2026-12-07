@@ -364,10 +364,10 @@ export function TitleForm({ id, title, kind = 'document' }: { id: string; title:
   );
 }
 
-export function AgentDot({ label, tip, activity, wide }: { label: string; tip: string; activity: string; wide?: boolean }) {
+export function AgentDot({ label, tip, activity, wide, focusable = true }: { label: string; tip: string; activity: string; wide?: boolean; focusable?: boolean }) {
   return (
     <Tooltip content={tip} side="bottom" align="end" wide={wide}>
-      <span className="agent-indicator" tabIndex={0} aria-label={`Status: ${label}`}>
+      <span className="agent-indicator" {...(focusable ? { tabIndex: 0, 'aria-label': `Status: ${label}` } : { role: 'img', 'aria-label': `Status: ${label}` })}>
         <span className="agent-dot" data-activity={activity} aria-hidden="true" />
       </span>
     </Tooltip>

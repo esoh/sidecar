@@ -841,7 +841,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         json(response, await readTunnelConfig()); return;
       }
       if (method === 'GET' && path === '/agent/status') {
-        if (owner.agent === 'codex') await freshCodexControl();
+        if (owner.agent === 'codex' && target.searchParams.get('activity') === '1') await freshCodexControl();
         const activity = compacting ? 'compacting' : agentActivity;
         const online = owner.agent === 'claude' ? nativeDelivery() ? true : activity === 'disconnected' ? false : null : activity === 'disconnected' ? false : ['idle', 'busy', 'waiting', 'compacting'].includes(activity) ? true : null;
         json(response, { ownerKey: ownerKey(owner), ownerAlias, agentProtocol: 'sc1', gatewayProtocol: 1, nativeDelivery: nativeDelivery(), instanceId, state: 'running', connection: connectionError ? 'error' : agents.size || nativeDelivery() ? 'connected' : 'waiting', connectionError, activity, online }); return;

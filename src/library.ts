@@ -77,7 +77,7 @@ export async function listLibrary(root: string, includeEmpty = false): Promise<L
         const hidden = await stat(join(directory, 'library-hidden')).then(() => true).catch(error => { if (error.code === 'ENOENT') return false; throw error; });
         if (hidden) return null;
       }
-      const status = await appStatus(entry.name, directory);
+      const status = await appStatus(entry.name, directory, { activity: true });
       const url = status.state === 'running' ? (await readRuntime(entry.name, directory)).url : null;
       const documents: LibraryDocument[] = await Promise.all(Object.values(state.documents).map(async document => {
         const threads = Object.values(state.threads).filter(thread => thread.documentId === document.id);

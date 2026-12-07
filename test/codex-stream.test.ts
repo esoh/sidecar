@@ -228,15 +228,19 @@ test('agent status samples Codex on demand with no browser tab connected', async
   const host = await startServer({ owner, directory: join(root, 'state'), stateRoot: join(root, 'state') });
   t.after(async () => { await host.close(); for (const client of ws.clients) client.terminate(); ws.close(); await new Promise<void>(resolve => http.close(() => resolve())); if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; await rm(root, { recursive: true, force: true }); });
   let status: unknown = { type: 'notLoaded' };
+  let reads = 0;
   ws.on('connection', socket => socket.on('message', data => {
     const message = JSON.parse(data.toString());
     if (message.method === 'initialize') socket.send(JSON.stringify({ id: message.id, result: {} }));
+    if (message.method === 'thread/read') reads++;
     if (message.method === 'thread/read') socket.send(JSON.stringify({ id: message.id, result: { thread: { id: owner.sessionId, status } } }));
   }));
   const token = (await readFile(join(root, 'state/agent-token'), 'utf8')).trim();
-  const read = async () => (await fetch(host.url + '/agent/status', { headers: { 'X-Sidecar-Token': token } })).json();
+  const read = async (query = '?activity=1') => (await fetch(host.url + '/agent/status' + query, { headers: { 'X-Sidecar-Token': token } })).json();
   assert.deepEqual([(await read()).online, (await read()).activity], [false, 'disconnected']);
+  const before = reads; assert.equal((await read('')).online, false); assert.equal(reads, before, 'plain status must not read Codex');
   status = { type: 'idle' }; await new Promise(resolve => setTimeout(resolve, 2100));
+  assert.equal((await read('')).online, false, 'plain status serves the in-memory value');
   assert.deepEqual([(await read()).online, (await read()).activity], [true, 'idle']);
 });
 
