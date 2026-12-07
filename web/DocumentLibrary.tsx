@@ -7,7 +7,7 @@ import type { LibraryDocument, LibraryState, LibrarySession } from '../src/libra
 import { api, errorText, type ClosedDocument } from './api.ts';
 import { confirmCloseDocument, confirmCloseAllDocuments } from './close-document.ts';
 import { forgetDocument } from './useQuestionDrafts.ts';
-import { Icon, age } from './conversations.tsx';
+import { AgentDot, Icon, age } from './conversations.tsx';
 import { AgentSession } from './AgentSession.tsx';
 import { MarkdownDocument } from './MarkdownDocument.tsx';
 import { AppMenu } from './AppMenu.tsx';
@@ -170,11 +170,18 @@ function AgentRow({ session, sort, now, onError, disabled, onCloseAll, onRemove 
   </section>;
 }
 
+const activityLabels: Record<string, string> = { idle: 'Idle', busy: 'Busy', waiting: 'Waiting for input', compacting: 'Compacting' };
+function LibraryAgentDot({ session }: { session: LibrarySession }) {
+  const label = !session.url ? 'No viewer running' : session.online === false ? 'Offline' : session.online ? `Online · ${activityLabels[session.activity] ?? 'Unknown'}` : 'Status unknown';
+  const activity = session.online ? session.activity : session.online === false ? 'offline' : 'unknown';
+  return <AgentDot label={label} tip={`${label} (as of last refresh)`} activity={activity} focusable={false} />;
+}
+
 function AgentIdentity({ session, details = false }: { session: LibrarySession; details?: boolean }) {
   const workspace = sortDocuments(session.documents, 'opened')[0]?.workspace;
   const name = session.sessionName || workspace?.branch || 'Unnamed session';
   return <span className="library-agent-identity">
-    <strong className="library-agent-name" title={name}>{name}</strong>
+    <strong className="library-agent-name" title={name}><LibraryAgentDot session={session} /> {name}</strong>
     <span className="library-agent-meta">
       {session.sessionName && workspace?.branch && <span className="library-agent-branch" title={workspace.branch}>{workspace.branch}</span>}
       {details ? <AgentSession owner={session.owner} /> : <span>{session.owner.agent === 'claude' ? 'Claude' : 'Codex'}</span>}

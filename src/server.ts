@@ -153,7 +153,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
   let activityTurnId: string | undefined;
   let stream: ReplyStream | undefined;
   const streams = new Map<string, ReplyStream>(), replyRouter = new ThreadReplyRouter();
-  let codexControl: NativeControl = { activity: 'unknown' };
+  let codexControl: NativeControl = { activity: 'unknown' }, codexControlAt = 0, codexReading: Promise<void> | undefined;
   let directRequestId: string | undefined;
   let streamReady: Promise<void> | undefined;
   let stopObserver: CodexObserver | undefined;
@@ -468,7 +468,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
     } finally { dispatching = false; changed(); }
   }
   async function deliverCodex(id: string, notification: Record<string, unknown>, inputId = id) {
-    codexControl = await readCodexControl(owner.sessionId, transportAbort.signal);
+    codexControl = await readCodexControl(owner.sessionId, transportAbort.signal); codexControlAt = Date.now();
     agentActivity = codexControl.activity; runtimeChanged();
     const turnId = codexControl.turnId;
     if (turnId) await ensureObserver();
@@ -840,7 +840,12 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         if (isLan) throw new DomainError('Manage tunnel settings from the local viewer', 403);
         json(response, await readTunnelConfig()); return;
       }
-      if (method === 'GET' && path === '/agent/status') { json(response, { ownerKey: ownerKey(owner), ownerAlias, agentProtocol: 'sc1', gatewayProtocol: 1, nativeDelivery: nativeDelivery(), instanceId, state: 'running', connection: connectionError ? 'error' : agents.size || nativeDelivery() ? 'connected' : 'waiting', connectionError }); return; }
+      if (method === 'GET' && path === '/agent/status') {
+        if (owner.agent === 'codex' && target.searchParams.get('activity') === '1') await freshCodexControl();
+        const activity = compacting ? 'compacting' : agentActivity;
+        const online = owner.agent === 'claude' ? nativeDelivery() ? true : activity === 'disconnected' ? false : null : activity === 'disconnected' ? false : ['idle', 'busy', 'waiting', 'compacting'].includes(activity) ? true : null;
+        json(response, { ownerKey: ownerKey(owner), ownerAlias, agentProtocol: 'sc1', gatewayProtocol: 1, nativeDelivery: nativeDelivery(), instanceId, state: 'running', connection: connectionError ? 'error' : agents.size || nativeDelivery() ? 'connected' : 'waiting', connectionError, activity, online }); return;
+      }
       if (method === 'POST' && path === '/agent/stop') { json(response, { ok: true }); setImmediate(() => { void close(); }); return; }
       const body = ['POST', 'PATCH'].includes(method) ? await bodyOf(request) : {};
       const compact = request.headers['x-sidecar-protocol'] === 'sc1';
@@ -1213,12 +1218,20 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
     })().finally(() => { refreshing = false; });
   }, pollMs);
   let readingActivity = false;
+  // Read-only on-demand sample for /agent/status when no tab keeps the poller running; never starts delivery.
+  async function freshCodexControl() {
+    if (closed || codexControlAt > Date.now() - 2000) return;
+    codexReading ??= readCodexControl(owner.sessionId, transportAbort.signal).then(control => {
+      if (!closed) { codexControl = control; codexControlAt = Date.now(); agentActivity = control.activity; runtimeChanged(); }
+    }).finally(() => { codexReading = undefined; });
+    await codexReading;
+  }
   const activityPolling = owner.agent === 'codex' ? setInterval(() => {
     if (closed || readingActivity || (!viewers.size && !waitingCodexDelivery() && nativeCleanupVersion === nativeCleanedVersion)) return;
     readingActivity = true;
     void readCodexControl(owner.sessionId, transportAbort.signal).then(control => {
       const { activity } = control;
-      if (!closed) { codexControl = control; agentActivity = activity; runtimeChanged(); }
+      if (!closed) { codexControl = control; codexControlAt = Date.now(); agentActivity = activity; runtimeChanged(); }
       const waiting = waitingCodexDelivery();
       if (!dispatching && ((activity === 'idle' && waiting) || nativeCleanupVersion !== nativeCleanedVersion)) return startCodexDelivery(waiting?.id);
     }).finally(() => { readingActivity = false; });

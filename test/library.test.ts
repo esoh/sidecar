@@ -84,7 +84,7 @@ test('all-agent library verifies original viewers and previews stopped sessions 
   assert.equal(result.unavailable, 0);
   assert.equal(result.sessions.find((session: any) => session.ownerKey === hostKey).url, host.url);
   const offline = result.sessions.find((session: any) => session.ownerKey === key);
-  assert.equal(offline.url, null); assert.equal(offline.owner.sessionId, original.owner.sessionId);
+  assert.equal(offline.url, null); assert.equal(offline.online, null); assert.equal(offline.activity, 'unknown'); assert.equal(offline.owner.sessionId, original.owner.sessionId);
   assert.equal(offline.documents[0].title, 'Original review');
   const preview = await (await get(`/api/library/${key}/documents/${doc.id}`)).json();
   assert.equal(preview.markdown, await readFile(file, 'utf8'));

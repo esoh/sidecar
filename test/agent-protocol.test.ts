@@ -129,3 +129,14 @@ for (const event of ['completed', 'interrupted']) test(`native ${event} snapshot
   const late = await (await f.view('/api/state')).json();
   assert.deepEqual(late.requests[b.req.id], state.requests[b.req.id]);
 });
+test('agent status reports Claude online from the native heartbeat, offline after SessionEnd, otherwise unknown', async t => {
+  const f = await fixture(t), key = ownerKey(f.owner);
+  const status = async () => (await f.agent('/agent/status')).json();
+  assert.equal((await status()).online, null);
+  await f.agent('/agent/control', { ownerKey: key, event: 'poll', turnId: 'idle', activity: 'idle', protocol: 'sc1', delivery: 'tool-context-v1' });
+  assert.deepEqual([(await status()).online, (await status()).activity], [true, 'idle']);
+  await new Promise(resolve => setTimeout(resolve, 2600));
+  assert.equal((await status()).online, null);
+  await f.agent('/agent/lifecycle', { ownerKey: key, event: 'agent-disconnected' });
+  assert.deepEqual([(await status()).online, (await status()).activity], [false, 'disconnected']);
+});

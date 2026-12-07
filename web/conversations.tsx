@@ -364,6 +364,16 @@ export function TitleForm({ id, title, kind = 'document' }: { id: string; title:
   );
 }
 
+export function AgentDot({ label, tip, activity, wide, focusable = true }: { label: string; tip: string; activity: string; wide?: boolean; focusable?: boolean }) {
+  return (
+    <Tooltip content={tip} side="bottom" align="end" wide={wide}>
+      <span className="agent-indicator" {...(focusable ? { tabIndex: 0, 'aria-label': `Status: ${label}` } : { role: 'img', 'aria-label': `Status: ${label}` })}>
+        <span className="agent-dot" data-activity={activity} aria-hidden="true" />
+      </span>
+    </Tooltip>
+  );
+}
+
 export function AgentStatus({ state, connected }: { state: ViewerState | null; connected: boolean }) {
   const labels = {
     unknown: 'Unknown',
@@ -379,16 +389,7 @@ export function AgentStatus({ state, connected }: { state: ViewerState | null; c
   const queued = Object.values(state?.requests ?? {}).filter((request) => request.status === 'queued').length;
   return (
     <span className="agent-status" role="status" aria-label="Agent status">
-      <Tooltip
-        content={`Status: ${label}${state?.connectionError ? ` — ${state.connectionError}` : ''}`}
-        side="bottom"
-        align="end"
-        wide={!!state?.connectionError}
-      >
-        <span className="agent-indicator" tabIndex={0} aria-label={`Status: ${label}`}>
-          <span className="agent-dot" data-activity={indicator} aria-hidden="true" />
-        </span>
-      </Tooltip>
+      <AgentDot label={label} tip={`Status: ${label}${state?.connectionError ? ` — ${state.connectionError}` : ''}`} activity={indicator} wide={!!state?.connectionError} />
       <span>
         {state ? <AgentSession owner={state.owner} reset={state.reset ?? null} /> : 'Agent'}
         <span className="sr-only"> · {label}</span>

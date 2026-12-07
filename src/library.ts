@@ -9,7 +9,7 @@ import { readSessionNames } from './session-names.ts';
 import { closeDocument, DomainError, get, readSavedState, updateSavedState, ownerKey, type Owner } from './store.ts';
 
 export type LibraryDocument = { id: string; title: string; path: string; updatedAt: number; lastOpenedAt: number | null; threadCount: number; workspace?: { path: string; displayPath: string; branch?: string } };
-export type LibrarySession = { owner: Owner; ownerKey: string; ownerAlias?: string; sessionName?: string; url: string | null; documents: LibraryDocument[] };
+export type LibrarySession = { owner: Owner; ownerKey: string; ownerAlias?: string; sessionName?: string; url: string | null; online: boolean | null; activity: string; documents: LibraryDocument[] };
 export type LibraryState = { sessions: LibrarySession[]; unavailable: number };
 export type ClosedDocument = { documentId: string; threadIds: string[]; nextDocumentId: string | null; cleanupError?: string };
 
@@ -77,7 +77,7 @@ export async function listLibrary(root: string, includeEmpty = false): Promise<L
         const hidden = await stat(join(directory, 'library-hidden')).then(() => true).catch(error => { if (error.code === 'ENOENT') return false; throw error; });
         if (hidden) return null;
       }
-      const status = await appStatus(entry.name, directory);
+      const status = await appStatus(entry.name, directory, { activity: true });
       const url = status.state === 'running' ? (await readRuntime(entry.name, directory)).url : null;
       const documents: LibraryDocument[] = await Promise.all(Object.values(state.documents).map(async document => {
         const threads = Object.values(state.threads).filter(thread => thread.documentId === document.id);
@@ -87,7 +87,7 @@ export async function listLibrary(root: string, includeEmpty = false): Promise<L
         const workspace = path ? { path, displayPath: path === home ? '~' : path.startsWith(home + sep) ? '~' + path.slice(home.length) : path, branch: document.repoInfo?.branch } : undefined;
         return { id: document.id, title, lastOpenedAt, path: document.path, workspace, threadCount: threads.length, updatedAt: Math.max(0, ...threads.map(thread => thread.messages.at(-1)?.createdAt ?? 0)) };
       }));
-      return { owner: state.owner, ownerKey: entry.name, url, documents: sortDocuments(documents, 'opened') };
+      return { owner: state.owner, ownerKey: entry.name, url, online: status.state === 'running' ? status.online ?? null : null, activity: status.state === 'running' ? status.activity ?? 'unknown' : 'unknown', documents: sortDocuments(documents, 'opened') };
     } catch { unavailable++; return null; }
   }));
   const available = sessions.filter((session): session is LibrarySession => session !== null);
