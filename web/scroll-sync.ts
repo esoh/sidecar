@@ -26,6 +26,14 @@ export function anchorFraction(scrollTop: number, scrollHeight: number, clientHe
   return f;
 }
 
+/**
+ * `f` for one pane, restated so mid-document both panes align the same number of pixels down: `f` of the shorter viewport
+ * (the Vim status bar shortens the source). A hidden pane (height 0) does not count.
+ */
+export function paneFraction(clientHeight: number, otherHeight: number, f: number): number {
+  return clientHeight && otherHeight ? f * Math.min(1, otherHeight / clientHeight) : f;
+}
+
 /** The viewport's anchor point, in scroll-content coordinates. */
 export function anchorY(scrollTop: number, scrollHeight: number, clientHeight: number, f: number): number {
   return scrollTop + clientHeight * anchorFraction(scrollTop, scrollHeight, clientHeight, f);
@@ -42,15 +50,15 @@ export function mapY(segments: Segment[], from: Side, y: number): number {
 
 /** The scrollTop that puts the target's anchor on the point matching the leader's anchor. */
 export function targetScrollTop(segments: Segment[], from: Side, scrollTop: number, fromHeights: Heights, toHeights: Heights, f: number): number {
-  const y = mapY(segments, from, anchorY(scrollTop, fromHeights.scrollHeight, fromHeights.clientHeight, f));
-  const { scrollHeight, clientHeight } = toHeights;
+  const y = mapY(segments, from, anchorY(scrollTop, fromHeights.scrollHeight, fromHeights.clientHeight, paneFraction(fromHeights.clientHeight, toHeights.clientHeight, f)));
+  const { scrollHeight, clientHeight } = toHeights, toF = paneFraction(clientHeight, fromHeights.clientHeight, f);
   // Inverse of anchorY, which increases with scrollTop: bisect.
   let lo = 0, hi = Math.max(0, scrollHeight - clientHeight);
   if (y <= 0) return 0;
-  if (y >= anchorY(hi, scrollHeight, clientHeight, f)) return hi;
+  if (y >= anchorY(hi, scrollHeight, clientHeight, toF)) return hi;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
-    if (anchorY(mid, scrollHeight, clientHeight, f) < y) lo = mid; else hi = mid;
+    if (anchorY(mid, scrollHeight, clientHeight, toF) < y) lo = mid; else hi = mid;
   }
   return (lo + hi) / 2;
 }
@@ -127,9 +135,10 @@ export function syncScroll(source: EditorView, preview: HTMLElement, fraction: (
   const place = () => {
     for (const side of ['source', 'preview'] as const) {
       const marker = markers?.[side], { scrollHeight, clientHeight } = heights(side);
+      const f = paneFraction(clientHeight, el[side === 'source' ? 'preview' : 'source'].clientHeight, fraction());
       // Kept fully inside the pane, so the ends do not clip it.
       marker?.style.setProperty('--sync-guide-width', `${Math.max(0, el[side].clientWidth - 4)}px`);
-      if (marker && clientHeight) marker.style.transform = `translateY(${Math.min(Math.max(anchorFraction(el[side].scrollTop, scrollHeight, clientHeight, fraction()) * clientHeight - marker.offsetHeight / 2, 0), Math.max(clientHeight - marker.offsetHeight, 0))}px)`;
+      if (marker && clientHeight) marker.style.transform = `translateY(${Math.min(Math.max(anchorFraction(el[side].scrollTop, scrollHeight, clientHeight, f) * clientHeight - marker.offsetHeight / 2, 0), Math.max(clientHeight - marker.offsetHeight, 0))}px)`;
     }
   };
   const light = () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { anchorFraction, anchorY, mapY, targetScrollTop, type Segment } from '../web/scroll-sync.ts';
+import { anchorFraction, anchorY, mapY, paneFraction, targetScrollTop, type Segment } from '../web/scroll-sync.ts';
 
 const segments: Segment[] = [
   { source: [0, 100], preview: [0, 40] },
@@ -107,5 +107,18 @@ test('anchorY is strictly increasing and targetScrollTop round-trips across f an
     for (let i = 0; i <= 200; i++) { const y = anchorY(i * max / 200, scrollHeight, clientHeight, f); assert.ok(y > last, `f ${f} ${scrollHeight}`); last = y; }
     const one: Segment[] = [{ source: [0, scrollHeight], preview: [0, scrollHeight] }], h = { scrollHeight, clientHeight };
     for (const t of [0, max * 0.1, max / 2, max * 0.9, max]) assert.ok(Math.abs(targetScrollTop(one, 'source', t, h, h, f) - t) < 1e-6, `f ${f} t ${t}`);
+  }
+});
+
+test('panes of unequal height align the same pixel mid-document and still reach both ends together', () => {
+  const one: Segment[] = [{ source: [0, 2000], preview: [0, 2000] }];
+  const source = { scrollHeight: 2000, clientHeight: 370 }, preview = { scrollHeight: 2000, clientHeight: 400 };
+  for (const f of [0, 0.25, 0.5, 1]) {
+    // Identical content, so mid-document equal scrollTops mean the aligned line is at the same pixel in both panes.
+    assert.ok(Math.abs(targetScrollTop(one, 'source', 800, source, preview, f) - 800) < 1e-6, `f ${f}`);
+    assert.ok(Math.abs(targetScrollTop(one, 'preview', 800, preview, source, f) - 800) < 1e-6, `f ${f}`);
+    assert.equal(paneFraction(370, 400, f) * 370, paneFraction(400, 370, f) * 400);
+    assert.equal(targetScrollTop(one, 'source', 0, source, preview, f), 0);
+    assert.ok(Math.abs(targetScrollTop(one, 'source', 1630, source, preview, f) - 1600) < 1e-6, `end f ${f}`);
   }
 });
