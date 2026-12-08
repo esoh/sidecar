@@ -239,10 +239,10 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
     shortcuts: <fieldset className="settings-group"><legend>Keyboard shortcuts</legend>
       {[
         ['Show or hide conversations', conversationShortcut.label],
-        ['Focus editor or switch to an open conversation', focusConversationShortcut],
+        ['Edit Markdown, or switch between editor and open conversation', focusConversationShortcut],
         ['Resolve the active thread', resolveThreadShortcut],
         ['Show or hide all selections in the open thread', selectionVisibilityShortcut],
-        ['Comment on selected text', commentShortcut],
+        ['Comment on selected text, or start a new thread', commentShortcut],
         ['Switch HTML selection mode', pickerShortcut],
         ['Toggle editor and preview scroll sync', syncScrollShortcut],
         ['Open Settings', settingsShortcut.label],

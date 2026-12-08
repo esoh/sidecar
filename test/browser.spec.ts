@@ -7576,17 +7576,61 @@ test('editor focus chord switches to an open conversation and back', async ({ pa
   await expect(composer).toHaveValue('draft');
 });
 
+test('editor focus chord enters edit mode from reading at the reading position', async ({ page }) => {
+  const doc = await f.register('enter-edit.md', Array.from({ length: 120 }, (_, i) => `Paragraph ${i + 1}.`).join('\n\n'));
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  const editor = page.locator('.cm-content');
+  await expect(page.locator('#document')).toContainText('Paragraph 120.');
+  await openSettings(page);
+  await pressSidecarShortcut(page, 'e');
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await page.getByText('Paragraph 60.', { exact: true }).evaluate(node => node.scrollIntoView({ block: 'start' }));
+  await pressSidecarShortcut(page, 'e');
+  await expect(editor).toBeFocused();
+  // The source opens at the reading position, so typing lands on screen there, not at the top of the file.
+  await page.keyboard.type('HERE ');
+  const typed = editor.locator('.cm-line', { hasText: 'HERE' });
+  await expect(typed).toBeInViewport();
+  await expect(typed).toHaveText(/Paragraph [3-6]\d\./);
+});
+
 test('Markdown reader comment chord uses the selection and Settings lists the shortcuts', async ({ page }) => {
   const doc = await f.register('reading-shortcut.md', '# Title\n\nSelected passage.');
   await page.goto(`${f.url}/?document=${doc.id}`);
   await expect(page.locator('#document')).toContainText('Selected passage.');
   const popup = page.getByRole('dialog', { name: 'Comment on selection' });
+  const active = page.locator('#threads[data-active-thread]');
+  const threadCount = async () => Object.keys((await state()).threads).length;
+  const input = page.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('Existing thread');
+  await input.press('Enter');
+  await expect(page.getByRole('log')).toContainText('Existing thread');
+  const before = await threadCount();
+  await pressSidecarShortcut(page, 'c');
+  await expect(page.locator('#conversation-sidebar')).toBeHidden();
   await pressSidecarShortcut(page, 'n');
+  await expect.poll(threadCount).toBe(before + 1);
+  await expect(active).toBeVisible();
   await expect(popup).toHaveCount(0);
+  const first = await active.getAttribute('data-active-thread');
+  // An untouched thread is kept: no second empty one.
+  await pressSidecarShortcut(page, 'n');
+  await expect(active).toHaveAttribute('data-active-thread', first!);
+  expect(await threadCount()).toBe(before + 1);
+  await input.fill('Unsent draft');
+  await pressSidecarShortcut(page, 'n');
+  await expect(active).not.toHaveAttribute('data-active-thread', first!);
+  expect(await threadCount()).toBe(before + 2);
+  await openSettings(page);
+  await pressSidecarShortcut(page, 'n');
+  await page.keyboard.press('Escape');
+  expect(await threadCount()).toBe(before + 2);
   await select(page, 'Selected passage.');
   await pressSidecarShortcut(page, 'n');
   await expect(popup.getByTestId('selection-preview')).toHaveText('Selected passage.');
   await expect(popup.getByRole('textbox')).toBeFocused();
+  expect(await threadCount()).toBe(before + 2);
   await page.keyboard.press('Escape');
   await openSettings(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
