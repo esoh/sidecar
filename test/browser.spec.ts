@@ -5285,6 +5285,33 @@ test('Alignment markers and subtle guides follow the alignment line while scroll
   await expect.poll(() => markers.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::after').opacity)), { timeout: 2500 }).toEqual(['0', '0']);
 });
 
+test('Vim status bar shortens the source: guides and aligned text still sit at the same height in both panes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Target sits mid-document, well clear of the ends, where the alignment line eases to the pane edges.
+  const sections = (from: number) => Array.from({ length: 10 }, (_, i) => `## Section ${from + i}\n\nPara ${from + i} ${'lorem ipsum dolor sit amet '.repeat(24)}\n\n`).join('');
+  await openSplit(page, 'sync-vim.md', `${sections(1)}## Target\n\nTarget body.\n\n${sections(11)}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.getByRole('slider', { name: 'Align at', exact: true }).fill('75'); // a lower line magnifies any height mismatch
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  const heights = () => page.evaluate(() => ['.cm-scroller', '.edit-preview'].map(name => document.querySelector(name)!.clientHeight));
+  await expect.poll(async () => { const [source, preview] = await heights(); return preview - source; }).toBeGreaterThan(10);
+  // The Target heading's distance below 75% of the shorter (source) viewport, measured from each pane's top.
+  const offset = (side: 'source' | 'preview') => page.evaluate(name => {
+    const pane = document.querySelector<HTMLElement>(name === 'source' ? '.cm-scroller' : '.edit-preview')!;
+    const heading = name === 'source' ? [...pane.querySelectorAll('.cm-line')].find(line => line.textContent === '## Target') : [...pane.querySelectorAll('h2')].find(h => h.textContent?.trim() === 'Target');
+    return heading ? heading.getBoundingClientRect().top - pane.getBoundingClientRect().top - 0.75 * document.querySelector('.cm-scroller')!.clientHeight : NaN;
+  }, side);
+  await page.locator('.edit-preview').dispatchEvent('wheel');
+  await expect.poll(async () => {
+    const distance = await offset('preview');
+    await page.evaluate(d => { const el = document.querySelector<HTMLElement>('.edit-preview')!; el.scrollTop = Number.isFinite(d) ? el.scrollTop + d : 0.3 * el.scrollHeight; }, distance);
+    return Math.abs(distance);
+  }, { intervals: [100] }).toBeLessThan(2);
+  await expect.poll(async () => Math.abs(await offset('source'))).toBeLessThan(4);
+  await expect.poll(() => page.locator('.sync-marker').evaluateAll(([a, b]) => Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top))).toBeLessThan(1);
+});
+
 test('Alignment guide visibility and thickness update live, persist, hide at zero and reset', async ({ page }) => {
   await openSplit(page, 'sync-guide-settings.md', targetDoc());
   const markers = page.locator('.sync-marker');
