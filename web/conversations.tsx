@@ -1,6 +1,6 @@
 import { resolveThreadShortcut } from './shortcuts.ts';
 import { viewerPath } from './viewer-path.ts';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, useImperativeHandle, type Ref, type RefObject } from 'react';
 import { ProposalCard, ReplyProposalActions, useProposalContext } from './ProposalReview.tsx';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@plannotator/ui/components/ui/dropdown-menu';
 import { threadMatch } from './thread-search.ts';
@@ -414,6 +414,7 @@ export function age(time: number, now = Date.now()) {
 }
 export function ConversationSidebar({
   resolveButton,
+  newThread,
   documentId,
   threads,
   activeId,
@@ -446,6 +447,7 @@ export function ConversationSidebar({
   composerRevision = 0,
 }: {
   resolveButton: Ref<HTMLButtonElement>;
+  newThread: RefObject<(() => void) | null>;
   documentId: string;
   threads: Thread[];
   activeId: string | null;
@@ -629,10 +631,16 @@ export function ConversationSidebar({
       setCreating(false);
     }
   }
+  const isBlank = (thread: Thread) => {
+    const draft = drafts.get(thread.id);
+    return !thread.messages.length && !(draft?.text.trim() || draft?.quote || draft?.messageQuote || draft?.fileQuote);
+  };
+  // The shortcut stays on an untouched thread rather than leaving it behind and making another.
+  useImperativeHandle(newThread, () => () => { if (!active || active.isResolved || !isBlank(active)) void newConversation(); });
   async function leaveConversation() {
     if (!active || isLeaving) return;
     // Pending submissions retain their draft until accepted; don't discard them.
-    if (active.messages.length || (drafts.get(active.id)?.text.trim() || drafts.get(active.id)?.quote || drafts.get(active.id)?.messageQuote || drafts.get(active.id)?.fileQuote)) {
+    if (!isBlank(active)) {
       onOpen(null);
       return;
     }

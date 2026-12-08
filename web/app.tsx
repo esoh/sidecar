@@ -374,6 +374,14 @@ function App() {
     const line = Number(first?.dataset.sourceLine) || 1;
     setEditAnchor(content.markdown.split('\n').slice(0, line - 1).reduce((offset, text) => offset + text.length + 1, 0));
   };
+  // The Edit chord clicks the button itself, so a missing or disabled Edit stays a no-op.
+  const editButton = useRef<HTMLButtonElement>(null), focusOnEdit = useRef(false);
+  useEffect(() => {
+    if (!isEditing || !focusOnEdit.current) return;
+    focusOnEdit.current = false;
+    // After the editor's own frame that opens it at the reading position.
+    requestAnimationFrame(() => editMode.current?.focusSource());
+  }, [isEditing]);
   // Both editor panes offer the same quick menu as the reading view, with a Markdown source quote.
   const sameQuote = (a: Quote, b: Quote) => a.start === b.start && a.end === b.end && a.version === b.version && a.exact === b.exact;
   const selectInEditor = (picked: { quote: Quote; rect: DOMRect } | null) => {
@@ -982,11 +990,18 @@ function App() {
   latestToggle.current = toggleConversations;
   const latestComment = useRef<(fromFrame?: boolean) => void>(() => {});
   latestComment.current = (fromFrame = false) => {
-    if (composing || choices || (innerWidth <= 850 && isSidebarShown)) return;
-    if (fromFrame ? htmlPending : selection || htmlPending || editMode.current?.captureSourceSelection()) openComment();
+    if (composing || choices) return;
+    if (fromFrame ? htmlPending : selection || htmlPending || editMode.current?.captureSourceSelection()) {
+      if (innerWidth > 850 || !isSidebarShown) openComment();
+    } else if (!fromFrame) {
+      // Frame messages never create: page scripts can forge them.
+      setSidebarShown(true);
+      newThread.current?.();
+    }
   };
   const latestPicker = useRef<() => void>(() => {});
   const resolveButton = useRef<HTMLButtonElement>(null);
+  const newThread = useRef<() => void>(null);
   const latestSelectionToggle = useRef<() => void>(() => {});
   latestSelectionToggle.current = () => {
     if (!activeThreadId) return;
@@ -1019,7 +1034,13 @@ function App() {
           if (event.key === 'p') { latestPicker.current(); return; }
           const input = document.querySelector<HTMLTextAreaElement>('#conversation-sidebar:not([hidden]) #threads textarea[aria-label="Message"]');
           const editor = editMode.current;
-          if (!editor) return;
+          if (!editor) {
+            if (!editButton.current || editButton.current.disabled) return;
+            focusOnEdit.current = true;
+            if (innerWidth <= 850) setSidebarShown(false);
+            editButton.current.click();
+            return;
+          }
           if (!input || input === document.activeElement) {
             if (innerWidth <= 850) setSidebarShown(false);
             editor.focusSource();
@@ -1383,7 +1404,7 @@ function App() {
           <span>{isSidebarShown ? 'Document' : 'Chat'}</span>
         </button>
         {current && !htmlView && (editAnchor === null
-          ? documentError ? null : <button className="sidebar-toggle edit-action" disabled={hasCarriageReturn || !content.version} onClick={startEditing}
+          ? documentError ? null : <button ref={editButton} className="sidebar-toggle edit-action" disabled={hasCarriageReturn || !content.version} onClick={startEditing}
               title={hasCarriageReturn ? 'This file uses Windows (CRLF) line endings, which the editor would change. Edit it in your own editor.' : 'Edit this document'}>Edit</button>
           : <>
               {editStatus.dirty && <span className="markdown-edit-dirty">● Unsaved</span>}
@@ -1502,6 +1523,7 @@ function App() {
         )}
         <ConversationSidebar
           resolveButton={resolveButton}
+          newThread={newThread}
           onUnreadChange={setUnreadCount}
           documentId={documentId}
           threads={threads}

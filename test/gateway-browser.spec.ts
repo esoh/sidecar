@@ -748,8 +748,8 @@ test('an HTML floating comment closes on a press in the page only when empty, su
     await page.mouse.up();
   };
   await drag('p');
-  // The page keeps its own keys, so the menu does not advertise C.
-  await expect(menu.getByRole('button', { name: 'Comment' })).toHaveAttribute('title', 'Comment');
+  // The page keeps its own keys, so the menu does not advertise plain C, only the chord the frame forwards.
+  await expect(menu.getByRole('button', { name: 'Comment' })).toHaveAttribute('title', /^Comment \((⌘|Ctrl\+)\\ then N\)$/);
   await expect(menu.getByRole('button', { name: 'Comment' })).not.toHaveAttribute('aria-keyshortcuts', /./);
   await menu.getByRole('button', { name: 'Comment' }).click();
   await frame.locator('h1').click();
