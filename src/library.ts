@@ -68,7 +68,7 @@ export async function recordDocumentOpen(directory: string, id: string) {
 export async function listLibrary(root: string, includeEmpty = false): Promise<LibraryState> {
   let unavailable = 0;
   const entries = await readdir(root, { withFileTypes: true });
-  const sessions = await Promise.all(entries.filter(entry => entry.isDirectory() && /^(codex|claude)-[0-9a-f-]{36}$/.test(entry.name)).map(async entry => {
+  const sessions = await Promise.all(entries.filter(entry => entry.isDirectory() && /^(codex|claude|antigravity)-[0-9a-f-]{36}$/.test(entry.name)).map(async entry => {
     try {
       const state = await readLibrarySession(root, entry.name);
       const directory = join(root, entry.name);

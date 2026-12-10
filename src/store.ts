@@ -8,7 +8,7 @@ import type { ReplyMetadata } from './reply-metadata.ts';
 import { isPinStyle, type PinStyle } from './pin-style.ts';
 import { isPreparedProposal, isProposal, isProposalWrite, type PreparedProposal, type Proposal, type ProposalWrite } from './proposals.ts';
 
-export type Owner = { agent: 'codex' | 'claude'; sessionId: string };
+export type Owner = { agent: 'codex' | 'claude' | 'antigravity'; sessionId: string };
 export { isQuote, type Quote } from './quote.ts';
 export type RepoInfo = { display: string; branch?: string };
 export type DocumentRecord = { id: string; path: string; generated: boolean; providedTitle?: string; userTitle?: string; repoInfo?: RepoInfo; workspace?: string; baseBranch?: string };
@@ -38,7 +38,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 export function isOwner(value: unknown): value is Owner {
-  return isObject(value) && (value.agent === 'codex' || value.agent === 'claude') && typeof value.sessionId === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.sessionId);
+  return isObject(value) && (value.agent === 'codex' || value.agent === 'claude' || value.agent === 'antigravity') && typeof value.sessionId === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.sessionId);
 }
 export function ownerKey(owner: Owner): string {
   if (!isOwner(owner)) throw new DomainError('Expected an agent type and native session UUID');
