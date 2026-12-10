@@ -94,3 +94,27 @@ for (const agent of ['codex', 'claude'] as const) {
     await forwardHook(agent, { session_id: randomUUID(), hook_event_name: 'PreCompact' });
   });
 }
+
+test('antigravity Stop forwards the marked reply from its transcript into the thread', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sidecar-hooks-'));
+  const owner = { agent: 'antigravity' as const, sessionId: randomUUID() }, key = ownerKey(owner), directory = join(root, key);
+  const previous = process.env.SIDECAR_STATE_DIR;
+  process.env.SIDECAR_STATE_DIR = root;
+  const server = await startServer({ owner, directory, stateRoot: directory });
+  t.after(async () => { process.env.SIDECAR_STATE_DIR = previous; if (previous === undefined) delete process.env.SIDECAR_STATE_DIR; await server.close(); await rm(root, { recursive: true, force: true }); });
+  await writeFile(join(directory, 'runtime.json'), JSON.stringify({ url: server.url, instanceId: server.instanceId, ownerKey: key }));
+  const token = await readFile(join(directory, 'agent-token'), 'utf8');
+  const agent = (path: string, body: unknown) => fetch(server.url + path, { method: 'POST', headers: { 'X-Sidecar-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const file = join(root, 'a.md'); await writeFile(file, '# Doc');
+  const doc = await (await agent('/agent/documents', { path: file })).json();
+  const cookie = (await fetch(server.url)).headers.get('set-cookie')!.split(';')[0]!;
+  const question = await (await fetch(server.url + '/api/questions', { method: 'POST', headers: { Cookie: cookie, Origin: server.url, 'Content-Type': 'application/json' }, body: JSON.stringify({ documentId: doc.id, text: 'Hi?', clientMessageId: 'c1' }) })).json();
+  const prepared = await (await agent(`/agent/requests/${question.id}/prepare`, {})).json();
+  const transcriptPath = join(root, 'transcript.jsonl');
+  const step = (step_index: number, source: string, type: string, content: string) => JSON.stringify({ step_index, source, type, content });
+  await writeFile(transcriptPath, [step(0, 'USER_EXPLICIT', 'USER_INPUT', 'go'), step(1, 'MODEL', 'PLANNER_RESPONSE', 'plain chatter'), step(2, 'SYSTEM', 'SYSTEM_MESSAGE', 'wake'), step(3, 'MODEL', 'PLANNER_RESPONSE', prepared.stream.prefix + 'Hello back' + prepared.stream.suffix)].join('\n'));
+  await forwardHook('antigravity', { conversationId: owner.sessionId, hookEventName: 'Stop', transcriptPath });
+  const state = await (await fetch(server.url + '/api/state', { headers: { Cookie: cookie } })).json();
+  assert.equal(state.requests[question.id].status, 'completed');
+  assert.equal(state.requests[question.id].answer.text, 'Hello back');
+});

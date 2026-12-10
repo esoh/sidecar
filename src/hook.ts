@@ -8,13 +8,26 @@ import { isObject, isOwner, ownerKey } from './store.ts';
 // Antigravity has no UserPromptSubmit/SessionEnd/permission events; every Stop is idle because background watchers keep fullyIdle false.
 const antigravityEvents: Record<string, string> = { SessionStart: 'SessionStart', PreInvocation: 'PreToolUse', PreToolUse: 'PreToolUse', PostToolUse: 'PostToolUse', Stop: 'Stop' };
 
+// agy has no streaming hook, so on Stop forward its marked reply blocks from the transcript. Duplicates are harmless: finished streams no longer match.
+async function forwardAntigravityReplies(key: string, payload: Record<string, unknown>) {
+  if (payload.hookEventName !== 'Stop' || typeof payload.transcriptPath !== 'string') return;
+  const steps: any[] = (await readFile(payload.transcriptPath, 'utf8').catch(() => '')).split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
+  const boundary = steps.map(step => step.source !== 'MODEL').lastIndexOf(true);
+  for (const step of steps.slice(boundary + 1)) {
+    if (step.type !== 'PLANNER_RESPONSE' || typeof step.content !== 'string' || !step.content.includes('[[sidecar')) continue;
+    await agentCall(key, '/agent/stream-events', { ownerKey: key, messageId: `agy:${payload.conversationId}:${step.step_index}`, turnId: `agy:${payload.conversationId}:${step.step_index}`, index: 0, delta: step.content, final: true }).catch(() => {});
+  }
+}
+
 export async function forwardHook(agent: string | undefined, payload: unknown): Promise<void> {
   if (!isObject(payload)) throw new Error('Expected native hook JSON');
+  const native = payload;
   if (agent === 'antigravity') payload = { session_id: payload.conversationId, hook_event_name: antigravityEvents[String(payload.hookEventName)] };
   if (!isObject(payload)) return;
   const owner = { agent, sessionId: payload.session_id };
   if (!isOwner(owner)) throw new Error('Expected hook agent and native session UUID');
   if (payload.agent_id) return; // Subagent hooks must not overwrite the original agent's activity.
+  if (agent === 'antigravity') await forwardAntigravityReplies(ownerKey(owner), native);
   if (agent === 'claude' && payload.hook_event_name === 'MessageDisplay') {
     await agentCall(ownerKey(owner), '/agent/stream-events', { ownerKey: ownerKey(owner), messageId: payload.message_id, turnId: payload.turn_id, index: payload.index, delta: payload.delta, final: payload.final }).catch(() => {});
     return;
