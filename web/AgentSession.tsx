@@ -8,7 +8,7 @@ export function AgentSession({ owner, reset }: { owner: Owner; reset?: ViewerSta
   const [copied, setCopied] = useState(false), [error, setError] = useState('');
   const [sending, setSending] = useState(false), [requested, setRequested] = useState(false);
   const resetting = sending || reset?.status === 'checking' || reset?.status === 'interrupting';
-  const name = owner.agent === 'codex' ? 'Codex' : 'Claude';
+  const name = owner.agent === 'codex' ? 'Codex' : owner.agent === 'antigravity' ? 'Antigravity' : 'Claude';
   return (
     <Popover onOpenChange={() => { setCopied(false); setError(''); setRequested(false); }}>
       <PopoverTrigger className="agent-session-trigger" aria-label={`${name} session details`} title="Session details">{name}</PopoverTrigger>

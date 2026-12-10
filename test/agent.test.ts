@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { notifyCodex, selectOwner } from '../src/agent.ts';
+import { notifyCodex, parseOwner, selectOwner } from '../src/agent.ts';
 import { fixture } from './support.ts';
 import { ownerKey } from '../src/store.ts';
 const exec = promisify(execFile);
@@ -69,6 +69,11 @@ test('owner selection uses only the selected native environment and rejects conf
   assert.deepEqual(selectOwner('claude', undefined, { CLAUDE_CODE_SESSION_ID: claude }), { agent: 'claude', sessionId: claude });
   assert.throws(() => selectOwner('claude', codex, { CLAUDE_CODE_SESSION_ID: claude }), /conflict/i);
   assert.throws(() => selectOwner('claude', undefined, { CLAUDE_CODE_SESSION_ID: claude, CLAUDE_SESSION_ID: codex }), /conflict/i);
+  const agy = randomUUID();
+  assert.deepEqual(selectOwner('antigravity', undefined, { ANTIGRAVITY_CONVERSATION_ID: agy, CODEX_THREAD_ID: codex }), { agent: 'antigravity', sessionId: agy });
+  assert.deepEqual(parseOwner(`antigravity-${agy}`), { agent: 'antigravity', sessionId: agy });
+  assert.throws(() => selectOwner('antigravity', codex, { ANTIGRAVITY_CONVERSATION_ID: agy }), /conflict/i);
+  assert.throws(() => selectOwner('antigravity', undefined, { CODEX_THREAD_ID: codex }), /session/i);
 });
 
 test('simultaneous CLI opens reuse one app; stop and reopen retain pending work', async t => {

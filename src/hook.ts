@@ -5,8 +5,13 @@ import { join } from 'node:path';
 import { agentCall, ownerDirectory, readRuntime } from './agent.ts';
 import { isObject, isOwner, ownerKey } from './store.ts';
 
+// Antigravity has no UserPromptSubmit/SessionEnd/permission events; every Stop is idle because background watchers keep fullyIdle false.
+const antigravityEvents: Record<string, string> = { SessionStart: 'SessionStart', PreInvocation: 'PreToolUse', PreToolUse: 'PreToolUse', PostToolUse: 'PostToolUse', Stop: 'Stop' };
+
 export async function forwardHook(agent: string | undefined, payload: unknown): Promise<void> {
   if (!isObject(payload)) throw new Error('Expected native hook JSON');
+  if (agent === 'antigravity') payload = { session_id: payload.conversationId, hook_event_name: antigravityEvents[String(payload.hookEventName)] };
+  if (!isObject(payload)) return;
   const owner = { agent, sessionId: payload.session_id };
   if (!isOwner(owner)) throw new Error('Expected hook agent and native session UUID');
   if (payload.agent_id) return; // Subagent hooks must not overwrite the original agent's activity.
@@ -52,5 +57,5 @@ export async function forwardHook(agent: string | undefined, payload: unknown): 
 export async function runHook(agent: string | undefined) {
   const payload = JSON.parse((await buffer(process.stdin)).toString('utf8'));
   await forwardHook(agent, payload);
-  if (agent === 'codex' && payload.hook_event_name === 'Stop') process.stdout.write('{}\n');
+  if (agent === 'codex' && payload.hook_event_name === 'Stop') process.stdout.write('{}\n'); // Antigravity must print nothing: a {} reply to PreToolUse is treated as a deny.
 }

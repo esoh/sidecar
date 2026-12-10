@@ -8,6 +8,32 @@ import { startServer } from '../src/server.ts';
 import { forwardHook } from '../src/hook.ts';
 import { ownerKey } from '../src/store.ts';
 
+test('antigravity hooks normalise camelCase payloads, map events, and print nothing on stdout', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sidecar-hooks-'));
+  const owner = { agent: 'antigravity' as const, sessionId: randomUUID() }, key = ownerKey(owner), directory = join(root, key);
+  const previous = process.env.SIDECAR_STATE_DIR;
+  process.env.SIDECAR_STATE_DIR = root;
+  const server = await startServer({ owner, directory, stateRoot: directory });
+  t.after(async () => { process.env.SIDECAR_STATE_DIR = previous; if (previous === undefined) delete process.env.SIDECAR_STATE_DIR; await server.close(); await rm(root, { recursive: true, force: true }); });
+  await writeFile(join(directory, 'runtime.json'), JSON.stringify({ url: server.url, instanceId: server.instanceId, ownerKey: key }));
+  const activity = async () => {
+    const cookie = (await fetch(server.url)).headers.get('set-cookie')!.split(';')[0]!;
+    return (await (await fetch(server.url + '/api/state', { headers: { Cookie: cookie } })).json()).activity;
+  };
+  const send = (hookEventName: string) => forwardHook('antigravity', { conversationId: owner.sessionId, hookEventName, cwd: '/x' });
+  for (const [event, expected] of [['PreInvocation', 'busy'], ['Stop', 'idle'], ['PreToolUse', 'busy'], ['PostToolUse', 'busy'], ['Stop', 'idle'], ['SessionStart', 'unknown'], ['PreToolUse', 'busy'], ['Mystery', 'busy']] as const) {
+    await send(event);
+    assert.equal(await activity(), expected, event);
+  }
+  const { runHook } = await import('../src/hook.ts');
+  const { Readable } = await import('node:stream');
+  const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!, writes: string[] = [], write = process.stdout.write;
+  Object.defineProperty(process, 'stdin', { value: Readable.from([JSON.stringify({ conversationId: owner.sessionId, hookEventName: 'Mystery' })]), configurable: true });
+  process.stdout.write = ((chunk: string) => { writes.push(String(chunk)); return true; }) as typeof process.stdout.write;
+  try { await runHook('antigravity'); } finally { process.stdout.write = write; Object.defineProperty(process, 'stdin', stdin); }
+  assert.deepEqual(writes, []); // {} would deny PreToolUse in agy
+});
+
 for (const agent of ['codex', 'claude'] as const) {
   test(`${agent} activity hooks are owner-scoped, transient, and never invent cancellation`, async t => {
     const root = await mkdtemp(join(tmpdir(), 'sidecar-hooks-'));

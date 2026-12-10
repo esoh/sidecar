@@ -184,7 +184,7 @@ function AgentIdentity({ session, details = false }: { session: LibrarySession; 
     <strong className="library-agent-name" title={name}><LibraryAgentDot session={session} /> {name}</strong>
     <span className="library-agent-meta">
       {session.sessionName && workspace?.branch && <span className="library-agent-branch" title={workspace.branch}>{workspace.branch}</span>}
-      {details ? <AgentSession owner={session.owner} /> : <span>{session.owner.agent === 'claude' ? 'Claude' : 'Codex'}</span>}
+      {details ? <AgentSession owner={session.owner} /> : <span>{session.owner.agent === 'claude' ? 'Claude' : session.owner.agent === 'antigravity' ? 'Antigravity' : 'Codex'}</span>}
       <code className="library-session-id" title={session.owner.sessionId}>{!details && session.ownerAlias && `${session.ownerAlias}:`}{session.owner.sessionId.slice(0, 3)}…{session.owner.sessionId.slice(-3)}</code>
     </span>
     {workspace && <small className="library-agent-context"><span title={workspace.path}>{workspace.displayPath}</span></small>}

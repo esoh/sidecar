@@ -96,7 +96,7 @@ test('all-agent library verifies original viewers and previews stopped sessions 
   await assert.rejects(readFile(join(directory, 'runtime.json')), { code: 'ENOENT' });
 });
 
-for (const agent of ['codex', 'claude'] as const) test(`library closes a stopped ${agent} document without touching its file or other requests`, async t => {
+for (const agent of ['codex', 'claude', 'antigravity'] as const) test(`library closes a stopped ${agent} document without touching its file or other requests`, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sidecar-library-close-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const host = await fixture(t, 20, root);

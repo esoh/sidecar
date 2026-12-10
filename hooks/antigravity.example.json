@@ -1,0 +1,49 @@
+{
+  "sidecar": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "pnpm --silent --dir /absolute/sidecar sidecar hook --agent antigravity",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "pnpm --silent --dir /absolute/sidecar sidecar hook --agent antigravity",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pnpm --silent --dir /absolute/sidecar sidecar hook --agent antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pnpm --silent --dir /absolute/sidecar sidecar hook --agent antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "pnpm --silent --dir /absolute/sidecar sidecar hook --agent antigravity",
+        "timeout": 5
+      }
+    ]
+  }
+}

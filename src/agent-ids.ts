@@ -19,7 +19,7 @@ export type AgentIds = {
 type Registry = { version: 1; next: Record<IdKind, number>; ids: Record<string, { owner: string; id: string }>; deliveries: Record<string, DeliveryFormat> };
 const writes = new Map<string, Promise<unknown>>();
 const counters = (): Record<IdKind, number> => ({ o: 1, r: 1, d: 1, t: 1, m: 1, e: 1, s: 1, p: 1, v: 1 });
-const canonicalOwner = (value: string) => /^(codex|claude)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
+const canonicalOwner = (value: string) => /^(codex|claude|antigravity)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 const refKey = (owner: string, kind: IdKind, id: string) => JSON.stringify([owner, kind, id]);
 const registryError = () => new DomainError('Sidecar agent ID registry is missing or invalid. Restore its central bookkeeping from backup; do not reset its counters.', 503);
 function aliasKind(alias: string): IdKind | undefined {

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { openAgentIds } from '../src/agent-ids.ts';
 
 const owner = 'codex-00000000-0000-4000-8000-000000000001';
+const agy = 'antigravity-00000000-0000-4000-8000-000000000003';
 const other = 'claude-00000000-0000-4000-8000-000000000002';
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'sidecar-ids-'));
@@ -30,6 +31,12 @@ test('aliases and frozen delivery format survive reopen without rewriting known 
   assert.equal(await reopened.deliveryFormat(owner, 'request'), 'compact-v1');
   await assert.rejects(reopened.allocate(owner, [], { requestId: 'request', format: 'legacy' }), /format/i);
   assert.equal((await stat(file)).mode & 0o777, 0o600);
+});
+
+test('antigravity owners are canonical', async t => {
+  const { ids } = await fixture(t);
+  await ids.allocate(agy, [{ kind: 'r', id: 'request' }]);
+  assert.equal(await ids.resolve(agy, 'r', 'r1'), 'request');
 });
 
 test('base36 boundaries are canonical and counters are independent', async t => {
