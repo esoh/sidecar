@@ -1179,7 +1179,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         changed(); json(response, markers); return;
       }
       if (method === 'POST' && path === '/agent/stream-events') {
-        if (text(body, 'ownerKey') !== ownerKey(owner) || owner.agent !== 'claude') throw new DomainError('Stream belongs to another owner', 409);
+        if (text(body, 'ownerKey') !== ownerKey(owner) || owner.agent === 'codex') throw new DomainError('Stream belongs to another owner', 409);
         if (!isStreamEvent(body)) throw new DomainError('Invalid stream event');
         await capture(() => acceptStream(body)); json(response, { ok: true }); return;
       }
