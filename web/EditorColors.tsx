@@ -1,7 +1,7 @@
-import { useLayoutEffect, useState } from 'react';
+import { useState } from 'react';
 import { storage } from '@plannotator/ui/utils/storage';
 
-const fields = [
+export const fields = [
   ['cursor', 'Vim block cursor', '#65b5ff'], ['caret', 'Insertion cursor', '--foreground'],
   ['bg', 'Editor background', '--editor-bg'], ['text', 'Default text', '--foreground'],
   ['selection', 'Selection', '--primary'], ['heading', 'Markdown headings', '--primary'],
@@ -14,6 +14,7 @@ const fields = [
 ] as const;
 const presets = { Blue: '#65b5ff', Purple: '#b29cff', Green: '#6de19c', Amber: '#ffd166', White: '#f5f7fa' };
 type Palette = Record<string, string>;
+export type EditorThemes = { themes: { name: string; colors: Palette }[]; colors: Palette; active: string };
 // Medium-contrast dark palette from github.com/morhetz/gruvbox.
 const gruvbox = {
   cursor: '#ebdbb2', caret: '#ebdbb2', bg: '#282828', text: '#ebdbb2',
@@ -21,16 +22,14 @@ const gruvbox = {
   keyword: '#fb4934', string: '#b8bb26', number: '#d3869b', comment: '#928374',
   function: '#b8bb26', type: '#fabd2f', definition: '#83a598', punctuation: '#a89984', invalid: '#fb4934',
 } satisfies Record<typeof fields[number][0], string>;
-const key = 'sidecar-editor-themes';
+export const editorKey = 'sidecar-editor-themes';
 function palette(value: unknown): Palette {
   return Object.fromEntries(fields.flatMap(([id]) => {
     const color = value && typeof value === 'object' && Object.getOwnPropertyDescriptor(value, id)?.value;
     return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? [[id, color]] : [];
   }));
 }
-function load() {
-  let saved;
-  try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* Use defaults. */ }
+export function normalize(saved: any): EditorThemes {
   const themes: { name: string; colors: Palette }[] = Array.isArray(saved?.themes)
     ? saved.themes.filter((t: { name?: string }) => typeof t?.name === 'string').map((t: { name: string; colors: unknown }) => ({ name: t.name, colors: palette(t.colors) })) : [];
   const colors = palette(saved?.colors);
@@ -41,8 +40,12 @@ function load() {
   const active: unknown = saved?.active;
   return { themes, colors, active: active === '__gruvbox' ? active : themes.find(t => t.name === active)?.name ?? '' };
 }
-export function useEditorColors() {
-  const [state, set] = useState(load);
+export function load() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(editorKey) || '{}'); } catch { /* Use defaults. */ }
+  return normalize(saved);
+}
+export function useEditorColors(state: EditorThemes, set: (value: EditorThemes) => void) {
   const [field, setField] = useState<string>('cursor'), [name, setName] = useState(state.active === '__gruvbox' ? '' : state.active);
   const [defaults] = useState(() => {
     const ctx = document.createElement('canvas').getContext('2d')!;
@@ -53,15 +56,6 @@ export function useEditorColors() {
       return [id, '#' + Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3), n => n.toString(16).padStart(2, '0')).join('')];
     }));
   });
-  useLayoutEffect(() => {
-    for (const [id] of fields) {
-      const property = '--source-' + id;
-      if (state.colors[id]) document.documentElement.style.setProperty(property, state.colors[id]);
-      else document.documentElement.style.removeProperty(property);
-    }
-    // Named palettes can exceed a cookie's size; keep these in browser local storage.
-    try { localStorage.setItem(key, JSON.stringify(state)); } catch { /* Still usable for this visit. */ }
-  }, [state]);
   const color = state.colors[field] || defaults[field];
   const apply = (value: string) => set({ ...state, active: '', colors: { ...state.colors, [field]: value } });
   return <fieldset className="settings-group editor-colors"><legend>Colors</legend>

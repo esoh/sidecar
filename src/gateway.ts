@@ -9,6 +9,7 @@ import { readDocument } from './documents.ts';
 import { listLibrary, libraryDocument, closeLibraryDocument, recordDocumentOpen, removeEmptyLibrarySession } from './library.ts';
 import { readTunnelConfig } from './tunnel-config.ts';
 import { createViewerHost, bodyOf, json, type ViewerContext } from './viewer-http.ts';
+import { handleViewerSettings } from './viewer-settings.ts';
 import { viewerHtml, serveViewerAsset, serveDocumentImage } from './viewer-assets.ts';
 
 export async function startGateway({ stateRoot, port = 43120, networkPort = 43121 }: { stateRoot: string; port?: number; networkPort?: number }) {
@@ -103,6 +104,7 @@ export async function startGateway({ stateRoot, port = 43120, networkPort = 4312
       }
       throw new DomainError('Not found', 404);
     }
+    if (path === '/api/viewer-settings') { await handleViewerSettings(stateRoot, request, response); return; }
     if (path === '/api/tunnel-config') {
       if (!isLocal) throw new DomainError('Manage tunnel settings from the local viewer', 403);
       if (method !== 'GET') throw new DomainError('Not found', 404);

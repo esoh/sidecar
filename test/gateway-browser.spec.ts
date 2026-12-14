@@ -1975,3 +1975,34 @@ test('HTML page zoom is offered under Reading only on an HTML page, and the menu
   await expect(dialog.getByRole('slider', { name: 'Document text size' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Adjust content zoom' })).toHaveCount(0);
 });
+
+test('editor themes and Vim settings become machine-wide only after an explicit import', async ({ page, browser }) => {
+  const other = await browser.newContext(), second = await other.newPage();
+  cleanup.unshift(() => other.close());
+  const saved = async () => (await (await f.view('/api/viewer-settings')).json()).settings;
+  const vim = (target: Page) => target.getByRole('dialog', { name: 'Settings', exact: true });
+  // A second browser connecting first keeps its own changes local.
+  await second.goto(f.gateway.url);
+  await openSettings(second, 'Editor');
+  await expect(vim(second).getByText('saved only in this browser')).toBeVisible();
+  await vim(second).getByLabel('Vim mappings').fill('nnoremap j k');
+  await second.waitForTimeout(600);
+  expect(await saved()).toBeNull();
+  await page.goto(f.gateway.url);
+  await openSettings(page, 'Editor');
+  await vim(page).getByRole('checkbox', { name: 'Vim mode' }).check();
+  await vim(page).getByLabel('Vim mappings').fill('nnoremap j gj');
+  await vim(page).getByRole('combobox', { name: 'Theme' }).selectOption('__gruvbox');
+  await vim(page).getByRole('button', { name: 'Use this browser’s editor settings on this computer' }).click();
+  await expect(vim(page).getByText('shared by every browser')).toBeVisible();
+  expect(await saved()).toMatchObject({ vimMode: true, vimMappings: 'nnoremap j gj', editorThemes: { active: '__gruvbox', colors: { bg: '#282828' } } });
+  // A later visit adopts the machine values over its local copy, and its changes write through.
+  await second.reload();
+  await openSettings(second, 'Editor');
+  await expect(vim(second).getByRole('checkbox', { name: 'Vim mode' })).toBeChecked();
+  await expect(vim(second).getByLabel('Vim mappings')).toHaveValue('nnoremap j gj');
+  await expect(vim(second).getByRole('combobox', { name: 'Theme' })).toHaveValue('__gruvbox');
+  await vim(second).getByLabel('Vim mappings').fill('nnoremap k gk');
+  await expect.poll(async () => (await saved()).vimMappings).toBe('nnoremap k gk');
+  expect((await saved()).vimMode).toBe(true);
+});

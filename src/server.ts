@@ -19,6 +19,7 @@ import { createProposalService } from './proposal-service.ts';
 import { saveDocumentVersion } from './snapshots.ts';
 import { saveDocumentSource } from './document-save.ts';
 import { readAppVersion } from './version.ts';
+import { handleViewerSettings } from './viewer-settings.ts';
 import { readTunnelConfig } from './tunnel-config.ts';
 import { libraryDocument, listLibrary, recordDocumentOpen, closeLibraryDocument, cleanupClosedDocument } from './library.ts';
 import { authorizePath, listDirectory, readCode, readDiff, readPreview, readStatus } from './files.ts';
@@ -836,6 +837,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         }
         return;
       }
+      if (path === '/api/viewer-settings') { await handleViewerSettings(stateRoot, request, response); return; }
       if (method === 'GET' && path === '/api/tunnel-config') {
         if (isLan) throw new DomainError('Manage tunnel settings from the local viewer', 403);
         json(response, await readTunnelConfig()); return;
