@@ -7770,3 +7770,72 @@ test('resolve thread chord returns to the list and preserves source editor focus
   await expect(page.getByRole('button', { name: 'Reopen thread' })).toBeVisible();
   await expect(editor).toBeFocused();
 });
+
+test('Vim gj and gk keep the column of a mouse click, after a resize too', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const wrapped = (tag: string) => Array.from({ length: 80 }, (_, i) => `${tag}${i}`).join(' ');
+  const doc = await f.register('vim-display-rows.md', `${wrapped('a')}\n${wrapped('b')}\n`);
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.getByRole('textbox', { name: 'Vim mappings' }).fill('nnoremap j gj\nnnoremap k gk');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const content = page.locator('.cm-content'), cursor = page.locator('.cm-fat-cursor').first();
+  await content.locator('.cm-line').first().click();
+  // j sets a screen column for the display-row moves that follow it.
+  await page.keyboard.type('gg060lj');
+  const sideways = async (x: number, y: number) => {
+    await page.mouse.click(x, y);
+    const clicked = (await cursor.boundingBox())!;
+    await page.keyboard.type('j');
+    await expect.poll(async () => (await cursor.boundingBox())!.y).toBeGreaterThan(clicked.y + clicked.height / 2);
+    expect(Math.abs((await cursor.boundingBox())!.x - clicked.x)).toBeLessThan(clicked.width);
+    await page.keyboard.type('k');
+    await expect.poll(async () => (await cursor.boundingBox())!.y).toBeCloseTo(clicked.y, 0);
+    expect(Math.abs((await cursor.boundingBox())!.x - clicked.x)).toBeLessThan(clicked.width);
+  };
+  const second = (await content.locator('.cm-line').nth(1).boundingBox())!;
+  await sideways(second.x + 3, second.y + 5);
+  const divider = (await page.getByRole('separator', { name: 'Resize editor and preview' }).boundingBox())!;
+  await page.mouse.move(divider.x + 4, divider.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(divider.x - 250, divider.y + 100, { steps: 5 });
+  await page.mouse.up();
+  const first = (await content.locator('.cm-line').first().boundingBox())!;
+  await sideways(first.x + first.width / 2, first.y + 30);
+});
+
+test('Vim gj and gk step one display row when the column is past a row end, after a resize too', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  // Rows that fill the width, then ragged rows that end short of the right edge.
+  const words = ['a', 'regression', 'to', 'movement', 'x', 'markdown', 'the', 'sidecar'];
+  const ragged = Array.from({ length: 240 }, (_, i) => words[(i * 5) % words.length]).join(' ');
+  const doc = await f.register('vim-row-ends.md', `${'x'.repeat(200)}\n${ragged}\n`);
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  await openSettings(page, 'Editor');
+  await page.getByRole('checkbox', { name: 'Vim mode' }).check();
+  await page.getByRole('textbox', { name: 'Vim mappings' }).fill('nnoremap j gj\nnnoremap k gk');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const line = page.locator('.cm-line').first(), cursor = page.locator('.cm-fat-cursor').first();
+  const rows = async () => {
+    const box = (await line.boundingBox())!;
+    await page.mouse.click(box.x + 5, box.y + 5);
+    // The end of the first row: a column shorter rows cannot reach.
+    await page.keyboard.type('gg0g$');
+    const height = (await cursor.boundingBox())!.height;
+    for (const key of [...'jjjjjjjj', ...'kkkkkkkk']) {
+      const before = (await cursor.boundingBox())!.y;
+      await page.keyboard.type(key);
+      await expect.poll(async () => ((await cursor.boundingBox())!.y - before) / height, { message: key }).toBeCloseTo(key === 'j' ? 1 : -1, 0);
+    }
+  };
+  await rows();
+  const divider = (await page.getByRole('separator', { name: 'Resize editor and preview' }).boundingBox())!;
+  await page.mouse.move(divider.x + 4, divider.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(divider.x - 200, divider.y + 100, { steps: 5 });
+  await page.mouse.up();
+  await rows();
+});
