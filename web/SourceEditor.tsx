@@ -13,7 +13,7 @@ import { yaml } from '@codemirror/lang-yaml';
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { HighlightStyle, LanguageDescription, LanguageSupport, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { Vim, getCM, vim } from '@replit/codemirror-vim';
+import { CodeMirror, Vim, getCM, vim } from '@replit/codemirror-vim';
 
 /** What Vim's `:w` runs in this editor. */
 export const vimWrite = Facet.define<() => void>();
@@ -23,6 +23,18 @@ Vim.map('\\y', '"+y', 'normal');
 Vim.map('\\y', '"+y', 'visual');
 // The library maps Enter in Normal mode only; as a motion it also works after d, c, y and in Visual mode.
 Vim.mapCommand('<CR>', 'motion', 'moveByLines', { forward: true, toFirstChar: true, linewise: true }, {});
+// A gj or gk goal past a shorter row's end lands on the wrap point, which draws at the start of the next row:
+// gj skips a row to column 0 and gk stays put. Step back onto the last character of the row moved to.
+const findPosV = CodeMirror.prototype.findPosV;
+CodeMirror.prototype.findPosV = function (start, amount, unit, goalColumn) {
+  const pos = findPosV.call(this, start, amount, unit, goalColumn);
+  if (unit !== 'line' || Math.abs(amount) !== 1 || pos.hitSide) return pos;
+  const offset = this.indexFromPos(pos), from = this.cm6.coordsAtPos(this.indexFromPos(start), 1);
+  const before = this.cm6.coordsAtPos(offset, -1), after = this.cm6.coordsAtPos(offset, 1);
+  if (!from || !before || !after || Math.abs(before.top - after.top) < 1) return pos;
+  const tooFar = amount > 0 ? before.top > from.top + 1 : after.top > from.top - 1;
+  return tooFar ? this.posFromIndex(offset - 1) : pos;
+};
 // Tab indents only while typing; in Vim's other modes it leaves the editor, as Escape then Tab does without Vim.
 const isVimCommand = (view: EditorView) => { const cm = getCM(view); return !!cm && !cm.state.vim?.insertMode; };
 const tab = { ...indentWithTab, run: (view: EditorView) => !isVimCommand(view) && indentWithTab.run!(view), shift: (view: EditorView) => !isVimCommand(view) && indentWithTab.shift!(view) };
@@ -102,8 +114,11 @@ export function SourceEditor({ initial, extensions, isVim, vimMappings, onChange
       if (view.state.facet(EditorView.editable) !== editable)
         view.dispatch({ effects: vimInput.reconfigure(Prec.highest(EditorView.editable.of(editable))) });
     };
+    // A click resets the column j and k aim for, but the library keeps gj and gk's screen column: forget the last motion too.
+    const clicked = () => { if (!cm.curOp?.isVimOp && cm.state.vim) cm.state.vim.lastMotion = null; };
     cm.on('vim-mode-change', setInput);
-    return () => cm.off('vim-mode-change', setInput);
+    cm.on('cursorActivity', clicked);
+    return () => { cm.off('vim-mode-change', setInput); cm.off('cursorActivity', clicked); };
   }, [isVim]);
   useEffect(() => {
     if (!isVim) return;
