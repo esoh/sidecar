@@ -4,6 +4,7 @@ import { sortDocuments, sortSessions, sessionTimes, type LibrarySort } from '../
 import { isGateway, viewerBase, viewerPath, libraryPath } from './viewer-path.ts';
 import { useEffect, useState } from 'react';
 import type { LibraryDocument, LibraryState, LibrarySession } from '../src/library.ts';
+import type { PublishedPageSummary } from '../src/published.ts';
 import { api, errorText, type ClosedDocument } from './api.ts';
 import { confirmCloseDocument, confirmCloseAllDocuments } from './close-document.ts';
 import { forgetDocument } from './useQuestionDrafts.ts';
@@ -14,8 +15,14 @@ import { AppMenu } from './AppMenu.tsx';
 import { isHtmlPath } from './HtmlFile.tsx';
 
 type Preview = { markdown: string; title: string };
+type PublishedEntry = PublishedPageSummary & { path: string };
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 export function DocumentLibrary() {
-  const [library, setLibrary] = useState<LibraryState | null>(null), [error, setError] = useState('');
+  const [library, setLibrary] = useState<LibraryState | null>(null), [published, setPublished] = useState<PublishedEntry[]>([]), [error, setError] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null), [loading, setLoading] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [closing, setClosing] = useState<string | null>(null);
@@ -33,7 +40,12 @@ export function DocumentLibrary() {
   async function refresh() {
     setLoading(true); setError(''); setNow(Date.now());
     try {
-      setLibrary(await api<LibraryState>('/api/library'));
+      const [lib, pub] = await Promise.all([
+        api<LibraryState>('/api/library'),
+        isAgentList ? api<{ pages: PublishedEntry[] }>('/api/published') : Promise.resolve(null),
+      ]);
+      setLibrary(lib);
+      if (pub) setPublished(pub.pages);
       if (key && id) {
         const result = await api<Preview>(`/api/library/${encodeURIComponent(key)}/documents/${encodeURIComponent(id)}`);
         setPreview(result); document.title = `${result.title} — Sidecar`;
@@ -53,6 +65,15 @@ export function DocumentLibrary() {
     setClosing(document.id); setError('');
     try { setError(await deleteDocument(owner, document) ?? ''); }
     catch (reason) { setError(errorText(reason)); }
+    finally { setClosing(null); }
+  }
+  async function deletePublished(page: PublishedEntry) {
+    if (closing || !window.confirm(`Delete published page “${page.title}”?\n\nIts URL ${page.path} will stop working immediately.`)) return;
+    setClosing(page.slug); setError('');
+    try {
+      await api(`/api/published/${encodeURIComponent(page.slug)}`, undefined, 'DELETE');
+      setPublished(current => current.filter(item => item.slug !== page.slug));
+    } catch (reason) { setError(errorText(reason)); }
     finally { setClosing(null); }
   }
   async function removeAgent(session: LibrarySession) {
@@ -141,6 +162,26 @@ export function DocumentLibrary() {
               ))}
               {library && !library.sessions.length && <p>{isAgentList ? 'No saved agents.' : 'No saved documents.'}</p>}
               {!!library?.unavailable && <p role="alert">{library.unavailable} saved sessions could not be read.</p>}
+              {isAgentList && (
+                <section className="library-published" aria-label="Published pages">
+                  <div className="library-heading"><h2>Published pages</h2></div>
+                  {published.map(page => (
+                    <div className="library-document-row" key={page.slug}>
+                      <a className="library-document" href={page.path}>
+                        <span><strong>{page.title}</strong><small title={page.path}>{page.path}</small></span>
+                        <span className="library-document-meta">
+                          <span>{page.fileCount} {page.fileCount === 1 ? 'file' : 'files'} · {formatBytes(page.totalBytes)}</span>
+                          <span>Updated {age(page.updatedAt, now)}{age(page.updatedAt, now) !== 'now' ? ' ago' : ''}</span>
+                        </span>
+                      </a>
+                      <button className="icon-button library-document-close" aria-label={`Delete “${page.title}”`} title="Delete published page" disabled={loading || !!closing} onClick={() => { void deletePublished(page); }}>
+                        <Icon name="close" />
+                      </button>
+                    </div>
+                  ))}
+                  {!published.length && <p className="library-note">No published pages.</p>}
+                </section>
+              )}
             </>
           )}
         </div>

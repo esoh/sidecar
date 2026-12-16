@@ -15,9 +15,21 @@ async function runtime(root: string) {
   if (!isObject(value) || value.kind !== 'gateway' || typeof value.instanceId !== 'string' || typeof value.url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(value.url)) throw new Error('Invalid gateway runtime record');
   return { url: value.url, instanceId: value.instanceId };
 }
-export async function gatewayCall(path: string, body?: unknown, root = stateDirectory()): Promise<any> {
+export async function gatewayCall(
+  path: string,
+  body?: unknown,
+  root = stateDirectory(),
+  options?: { method?: 'GET' | 'POST' | 'DELETE'; timeoutMs?: number },
+): Promise<any> {
   const current = await runtime(root), token = (await readFile(join(root, 'gateway/agent-token'), 'utf8')).trim();
-  const response = await fetch(current.url + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'X-Sidecar-Token': token, 'X-Sidecar-Instance': current.instanceId, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(5000), redirect: 'error' });
+  const method = options?.method ?? (body === undefined ? 'GET' : 'POST');
+  const response = await fetch(current.url + path, {
+    method,
+    headers: { 'X-Sidecar-Token': token, 'X-Sidecar-Instance': current.instanceId, 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(options?.timeoutMs ?? 5000),
+    redirect: 'error',
+  });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error ?? `Gateway HTTP ${response.status}`);
   if (path === '/gateway/status' && (result.instanceId !== current.instanceId || result.gatewayProtocol !== 1 || result.url !== current.url)) throw new Error('Gateway runtime identity mismatch');
