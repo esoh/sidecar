@@ -13,6 +13,8 @@ type ViewerHostOptions = {
   directory: string; port?: number; networkPort?: number; persistNetwork?: boolean;
   cookieName: string; capability: string; capabilityPrefix?: string; instanceId: string;
   isPage?: (path: string) => boolean;
+  isTokenRoute?: (path: string, method: string) => boolean;
+  onNetworkAuthChange?: () => void;
   handle: (request: IncomingMessage, response: ServerResponse, context: ViewerContext) => Promise<void>;
 };
 export async function bodyOf(request: IncomingMessage, limit = 256 * 1024): Promise<Record<string, unknown>> {
@@ -72,7 +74,7 @@ function closeListener(server: ReturnType<typeof createServer>): Promise<void> {
     server.close(error => { clearTimeout(timer); if (error) reject(error); else resolve(); });
   });
 }
-export async function createViewerHost({ directory, port = 0, networkPort = 0, persistNetwork = false, cookieName, capability, capabilityPrefix = '/agent/', instanceId, isPage = path => path === '/', handle: handler }: ViewerHostOptions) {
+export async function createViewerHost({ directory, port = 0, networkPort = 0, persistNetwork = false, cookieName, capability, capabilityPrefix = '/agent/', instanceId, isPage = path => path === '/', isTokenRoute, onNetworkAuthChange, handle: handler }: ViewerHostOptions) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   let closed = false, url = '';
   const viewerToken = randomBytes(32).toString('hex');
@@ -178,6 +180,7 @@ export async function createViewerHost({ directory, port = 0, networkPort = 0, p
     lanAuth = next; failedLogins = 0;
     // Revoke open streams as well as cookies.
     disconnect(lanServer);
+    onNetworkAuthChange?.();
   }
   const lanAddresses = () => [...new Set(Object.values(networkInterfaces()).flatMap(addresses =>
     addresses?.filter(address => address.family === 'IPv4' && !address.internal).map(address => address.address) ?? []))];
@@ -217,6 +220,7 @@ export async function createViewerHost({ directory, port = 0, networkPort = 0, p
       } else if (!enabled && lanServer) {
         const listener = lanServer; lanServer = undefined;
         disconnect(listener);
+        onNetworkAuthChange?.();
         await closeListener(listener);
       }
       const next = enabled ? nextPublicUrl === undefined ? publicUrl : nextPublicUrl || null : null;
@@ -235,23 +239,24 @@ export async function createViewerHost({ directory, port = 0, networkPort = 0, p
       throw new DomainError('Use an HTTPS tunnel forwarded through localhost', 403);
     const origin = isTunnel && publicUrl ? publicUrl : isLan ? `http://${request.headers.host}` : url;
     if (isLan ? !isTunnel && !networkStatus(false).urls.includes(origin) : request.headers.host !== new URL(url).host) throw new DomainError('Invalid host', 403);
-    if (request.headers.origin !== undefined && request.headers.origin !== origin) throw new DomainError('Foreign origin', 403);
     const target = new URL(request.url ?? '/', origin);
     if (target.origin !== origin) throw new DomainError('Foreign request target', 403);
     const path = decodeURIComponent(target.pathname);
     const method = request.method ?? 'GET';
+    const isToken = isTokenRoute?.(path, method) ?? false;
+    if (request.headers.origin !== undefined && request.headers.origin !== origin && !(isToken && request.headers.origin === 'null')) throw new DomainError('Foreign origin', 403);
     const name = isLan ? lanCookieName : cookieName;
     const cookie = request.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
     const hasViewer = isLan ? !!lanAuth && sameSecret(cookie, lanAuth.token) : sameSecret(cookie, viewerToken);
-    return { target, path, method, origin, isTunnel, hasViewer };
+    return { target, path, method, origin, isTunnel, hasViewer, isToken };
   }
   async function handle(request: IncomingMessage, response: ServerResponse, isLan: boolean) {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     try {
-      const { target, path, method, origin, isTunnel, hasViewer } = authenticate(request, isLan);
+      const { target, path, method, origin, isTunnel, hasViewer, isToken } = authenticate(request, isLan);
       response.setHeader('Content-Security-Policy', `default-src 'self'; connect-src 'self' ${origin.replace(/^http/, 'ws')}; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`);
-      if (isLan && hasViewer) response.setHeader('Set-Cookie', networkCookie(isTunnel));
+      if (isLan && hasViewer && !isToken) response.setHeader('Set-Cookie', networkCookie(isTunnel));
       async function unlockPage(error = '', status = 200) {
         response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
         response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -283,7 +288,7 @@ export async function createViewerHost({ directory, port = 0, networkPort = 0, p
       if (isAgent) {
         if (isLan) throw new DomainError('Agent endpoints are local only', 403);
         if (!sameSecret(request.headers['x-sidecar-token'], capability)) throw new DomainError('Agent capability required', 403);
-      } else {
+      } else if (!isToken) {
         if (!hasViewer) throw new DomainError(isLan ? 'Reload this page to enter the network passphrase.' : 'Open Sidecar from the agent', isLan ? 401 : 403);
         if (method !== 'GET' && method !== 'HEAD' && request.headers.origin !== origin) throw new DomainError('Origin required', 403);
       }

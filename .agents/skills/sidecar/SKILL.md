@@ -1,6 +1,6 @@
 ---
 name: sidecar
-description: Use when the user wants to browse saved Sidecar documents, open Markdown or HTML files for live questions or revisions, access Sidecar from a phone or through ngrok or Cloudflare Tunnel, or handle a sc.request, sc.recovery or legacy sidecar notification.
+description: Use when the user wants to browse saved Sidecar documents, open Markdown or HTML files for live questions or revisions, publish, update, list, or delete standalone HTML pages or bundles, access Sidecar from a phone or through ngrok or Cloudflare Tunnel, or handle a sc.request, sc.recovery or legacy sidecar notification.
 hooks:
   MessageDisplay:
     - hooks:
@@ -87,6 +87,17 @@ Run `sidecar browse` to open the all-agent library at the gateway root `/`, with
 The root lists local Codex and Claude agents by native session name, falling back to the branch or “Unnamed session,” with their saved workspace and compact session ID. Names are read-only. The agent row's **⋯** menu has **Copy session ID** (the full native ID) and **Close all documents**. Bulk close requires confirmation and discards the selected agent's saved document history, revisions and unfinished Sidecar requests, even if its native agent is gone. It preserves Markdown files, the coding session, settings and permanent ID bookkeeping; work already delivered to the agent may continue. Ordinary single-document close still blocks pending requests. Empty agents instead offer **Remove agent**, which hides their empty library entry after confirmation without deleting session data or ID bookkeeping. Opening a document makes the agent visible again.
 
 `/a/OWNER_ALIAS/` lists that agent's documents. Each list has an independent Last opened / Recent conversation activity sort, with a matching relative timestamp. A live document opens on the same gateway origin with its original owner. A stopped session opens a read-only document preview; browsing does not start or resume its coding agent, claim requests, or transfer ownership. Ask the user to return to the original agent for conversation or revision work. Clicking a **Codex/Claude** label shows the original session ID and a Copy button. Browsing alone does not authorize this agent to answer another owner’s threads or re-arm its watcher.
+
+## Publish HTML pages
+
+Use `sidecar publish` to host standalone HTML pages or self-contained asset bundles (images, CSS/JS, and MP4/WebM recordings) on the shared gateway under `/p/<slug>/`. Published pages are owner-independent: they work from Antigravity (`agy`) or scripts without `sidecar watch`, survive agent and gateway restarts, and use the same gateway passphrase login over `https://sidecar.esoh.us` when network access is enabled.
+
+- Publish or update a single HTML file: `sidecar publish --file /abs/index.html [--slug NAME] [--title TEXT] [--replace]`
+- Publish or update a bundle directory: `sidecar publish --dir /abs/bundle [--entry index.html] [--slug NAME] [--title TEXT] [--replace]`
+- List published pages: `sidecar publish list`
+- Delete a published page: `sidecar publish delete SLUG`
+
+Bundles copy only regular allowlisted static web files (`.html`, `.htm`, `.css`, `.js`, `.mjs`, `.json`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, `.ico`, `.mp4`, `.m4v`, `.webm`, `.woff`, `.woff2`, `.ttf`, `.otf`), reject symlinks, skip dotfiles/folders, and enforce size limits (10 MiB per HTML file, 50 MiB per asset file, 200 MiB and 500 files per bundle). Published pages run in an isolated opaque-origin sandbox with no access to Sidecar cookies or `/api/*` routes.
 
 ## Phone and internet access
 

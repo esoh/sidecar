@@ -1,4 +1,6 @@
 import { writeFile, readFile, mkdir, readdir, realpath, unlink } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { join, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
@@ -2005,4 +2007,139 @@ test('editor themes and Vim settings become machine-wide only after an explicit 
   await vim(second).getByLabel('Vim mappings').fill('nnoremap k gk');
   await expect.poll(async () => (await saved()).vimMappings).toBe('nnoremap k gk');
   expect((await saved()).vimMode).toBe(true);
+});
+
+test('published pages appear in All documents, isolate origin, stream MP4/WebM ranges, refresh, and delete', async ({ page }) => {
+  const execFileAsync = promisify(execFile);
+  const bundle = join(f.root, 'review-bundle');
+  await mkdir(join(bundle, 'img'), { recursive: true });
+  const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await writeFile(join(bundle, 'img', 'after.png'), png1x1);
+  await execFileAsync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=green:s=64x64:d=0.6', '-c:v', 'libvpx-vp9', '-b:v', '50k', join(bundle, 'clip.webm')], { timeout: 15000 });
+  await execFileAsync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=0.6', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', join(bundle, 'clip.mp4')], { timeout: 15000 });
+  await writeFile(join(bundle, 'index.html'), `<!doctype html><html><head><title>Batch Review</title></head><body>
+    <h1>Batch Review</h1><div id="mount"></div><pre id="iso"></pre>
+    <video id="vid" controls preload="metadata" src="clip.webm"></video>
+    <script>
+      const img = document.createElement('img'); img.id = 'shot'; img.src = 'img/after.png';
+      document.getElementById('mount').appendChild(img);
+      (async () => {
+        let parentBlocked = false, cookieBlocked = false;
+        try { void window.parent.document.title; } catch { parentBlocked = true; }
+        try { void document.cookie; } catch { cookieBlocked = true; }
+        const libOk = await fetch('/api/library').then(r => r.ok, () => false);
+        const pubOk = await fetch('/api/published').then(r => r.ok, () => false);
+        document.getElementById('iso').textContent = JSON.stringify({ parentBlocked, cookieBlocked, libOk, pubOk });
+      })();
+    </script></body></html>`);
+
+  const dashFile = join(f.root, 'work-status.html');
+  await writeFile(dashFile, '<!doctype html><html><head><title>Work in Flight</title></head><body><div id="app"></div><a id="gh" href="https://github.com/esoh/sidecar">PR #1</a><script>document.getElementById("app").textContent = "Dashboard v1";</script></body></html>');
+
+  const token = (await readFile(join(f.root, 'gateway/agent-token'), 'utf8')).trim();
+  const publish = async (payload: Record<string, unknown>) => {
+    const res = await fetch(`${f.gateway.url}/gateway/published`, {
+      method: 'POST',
+      headers: { 'X-Sidecar-Token': token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    expect(res.ok).toBe(true);
+  };
+  await publish({ file: dashFile, slug: 'work-status' });
+  await publish({ dir: bundle, slug: 'batch-review' });
+
+  await page.goto(f.gateway.url);
+  const pubSection = page.getByRole('region', { name: 'Published pages' });
+  await expect(pubSection).toBeVisible();
+  await expect(pubSection.getByRole('link', { name: /Work in Flight/ })).toBeVisible();
+  await pubSection.getByRole('link', { name: /Batch Review/ }).click();
+
+  await expect(page).toHaveURL(`${f.gateway.url}/p/batch-review/`);
+  const frameEl = page.locator('iframe.published-frame');
+  await expect(frameEl).toBeVisible();
+  await expect(frameEl).toHaveCSS('border-radius', '0px');
+  const backLink = page.getByRole('link', { name: 'All documents', exact: true });
+  await expect(backLink).toBeVisible();
+  const desktopBack = await backLink.evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth, w: el.getBoundingClientRect().width }));
+  expect(desktopBack.sw).toBeLessThanOrEqual(desktopBack.cw + 1);
+  expect(desktopBack.w).toBeGreaterThanOrEqual(80);
+  await page.setViewportSize({ width: 375, height: 667 });
+  const narrowHeader = await page.locator('header.topbar').evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+  expect(narrowHeader.sw).toBeLessThanOrEqual(narrowHeader.cw);
+  const narrowBack = (await backLink.boundingBox())!;
+  expect(narrowBack.x).toBeGreaterThanOrEqual(0);
+  expect(narrowBack.x + narrowBack.width).toBeLessThanOrEqual(375);
+  expect(narrowBack.width).toBeGreaterThanOrEqual(16);
+  await expect(frameEl).toHaveCSS('border-radius', '0px');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const frameSrc = (await frameEl.getAttribute('src'))!;
+  const frame = page.frameLocator('iframe.published-frame');
+  await expect.poll(() => frame.locator('#shot').evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
+  await expect(frame.locator('#iso')).toHaveText('{"parentBlocked":true,"cookieBlocked":true,"libOk":false,"pubOk":false}');
+
+  await expect.poll(() => frame.locator('#vid').evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1);
+  const videoInfo = await frame.locator('#vid').evaluate(async (v: HTMLVideoElement) => {
+    v.currentTime = 0.2;
+    await new Promise(resolve => v.addEventListener('seeked', resolve, { once: true }));
+    return { controls: v.controls, duration: v.duration, currentTime: v.currentTime };
+  });
+  expect(videoInfo.controls).toBe(true);
+  expect(videoInfo.duration).toBeGreaterThan(0);
+  expect(videoInfo.currentTime).toBeGreaterThan(0);
+
+  const assetBase = `${f.gateway.url}${frameSrc.replace(/index\.html$/, '')}`;
+  for (const [name, mime] of [['clip.webm', 'video/webm'], ['clip.mp4', 'video/mp4']] as const) {
+    const rangeRes = await page.request.get(`${assetBase}${name}`, { headers: { Range: 'bytes=0-15' } });
+    expect(rangeRes.status()).toBe(206);
+    expect(rangeRes.headers()['content-type']).toBe(mime);
+    expect(rangeRes.headers()['accept-ranges']).toBe('bytes');
+    expect(rangeRes.headers()['content-range']).toMatch(/^bytes 0-15\/\d+$/);
+  }
+
+  await page.getByRole('link', { name: 'All documents', exact: true }).click();
+  await expect(page).toHaveURL(`${f.gateway.url}/`);
+  await pubSection.getByRole('link', { name: /Work in Flight/ }).click();
+  await expect(frame.locator('#app')).toHaveText('Dashboard v1');
+
+  await writeFile(dashFile, '<!doctype html><html><head><title>Work in Flight</title></head><body><div id="app"></div><script>document.getElementById("app").textContent = "Dashboard v2";</script></body></html>');
+  await publish({ file: dashFile, slug: 'work-status', replace: true });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(frame.locator('#app')).toHaveText('Dashboard v2');
+
+  await page.getByRole('link', { name: 'All documents', exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await pubSection.getByRole('button', { name: 'Delete “Work in Flight”' }).click();
+  await expect(pubSection.getByRole('link', { name: /Work in Flight/ })).toHaveCount(0);
+  const deletedRes = await page.goto(`${f.gateway.url}/p/work-status/`);
+  expect(deletedRes?.status()).toBe(404);
+  await expect(page.getByRole('alert')).toBeVisible();
+});
+
+test('protected LAN login redirects back to /p/<slug>/ and loads assets', async ({ browser }) => {
+  const bundle = join(f.root, 'lan-bundle');
+  await mkdir(join(bundle, 'img'), { recursive: true });
+  await writeFile(join(bundle, 'img', 'shot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  await writeFile(join(bundle, 'index.html'), '<!doctype html><title>LAN Review</title><img id="shot" src="img/shot.png">');
+  const token = (await readFile(join(f.root, 'gateway/agent-token'), 'utf8')).trim();
+  const res = await fetch(`${f.gateway.url}/gateway/published`, {
+    method: 'POST',
+    headers: { 'X-Sidecar-Token': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dir: bundle, slug: 'lan-review' }),
+  });
+  expect(res.ok).toBe(true);
+
+  await f.gateway.setNetworkAccess(true, 'review-passphrase');
+  const lanUrl = f.gateway.networkStatus(true).urls[0];
+  expect(lanUrl).toBeTruthy();
+
+  const ctx = await browser.newContext();
+  cleanup.unshift(() => ctx.close());
+  const lanPage = await ctx.newPage();
+  await lanPage.goto(`${lanUrl}/p/lan-review/`);
+  await expect(lanPage.getByLabel('Passphrase')).toBeVisible();
+  await lanPage.getByLabel('Passphrase').fill('review-passphrase');
+  await lanPage.getByRole('button', { name: /Unlock|Continue|Sign in/i }).click();
+  await expect(lanPage).toHaveURL(`${lanUrl}/p/lan-review/`);
+  const frame = lanPage.frameLocator('iframe.published-frame');
+  await expect.poll(() => frame.locator('#shot').evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1);
 });

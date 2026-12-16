@@ -26,6 +26,7 @@ import { MarkdownDocument, WorkspaceLinks, type OpenWorkspaceLink } from './Mark
 import { resolveWorkspaceLink, splitLineSuffix, fileLineRange, pageLinkTarget, type FileLineRange } from './links.ts';
 import { setDocPreviewFetcher } from '@plannotator/ui/components/InlineMarkdown';
 import { DocumentLibrary } from './DocumentLibrary.tsx';
+import { PublishedPage, publishedSlug } from './PublishedPage.tsx';
 import { SettingsProvider, useMessageSettings } from './TextSettings.tsx';
 import { AppMenu } from './AppMenu.tsx';
 import { PinnedWindows, ZoomControls, changesWindowId } from './PinnedWindows.tsx';
@@ -1637,4 +1638,4 @@ function App() {
 }
 const root = document.getElementById('root');
 const query = new URLSearchParams(location.search);
-if (root) createRoot(root).render(<SettingsProvider>{query.get('view') === 'html' && !isHtmlViewValid(readHtmlView()!) ? <p role="alert">Open this page with a document and file from its Sidecar viewer.</p> : (query.has('library') || isGateway && !query.has('document')) ? <DocumentLibrary /> : <App />}</SettingsProvider>);
+if (root) createRoot(root).render(<SettingsProvider>{isGateway && publishedSlug() ? <PublishedPage slug={publishedSlug()!} /> : query.get('view') === 'html' && !isHtmlViewValid(readHtmlView()!) ? <p role="alert">Open this page with a document and file from its Sidecar viewer.</p> : (query.has('library') || isGateway && !query.has('document')) ? <DocumentLibrary /> : <App />}</SettingsProvider>);
