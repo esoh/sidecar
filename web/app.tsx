@@ -5,7 +5,8 @@ import { viewKey, readView, writeView, isFinite_, clamp, debouncedSave, restoreO
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import Highlighter from '@plannotator/web-highlighter';
+import type Highlighter from '@plannotator/web-highlighter';
+import { annotationPainter } from './annotation-painter.ts';
 import type { Quote, RequestRecord, Thread } from '../src/store.ts';
 import { api, errorText, mergeRuntime, type ViewerState, type ViewerRuntime, type ClosedDocument } from './api.ts';
 import { randomId } from './id.ts';
@@ -716,12 +717,7 @@ function App() {
   useLayoutEffect(() => {
     const root = article.current;
     if (!root) return;
-    const painter = new Highlighter({
-      $root: root,
-      wrapTag: 'mark',
-      exceptSelectors: [excludedSelection],
-      style: { className: 'annotation-highlight' },
-    });
+    const painter = annotationPainter(root);
     highlighter.current = painter;
     painted.current.clear();
     return () => {

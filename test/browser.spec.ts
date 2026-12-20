@@ -7770,3 +7770,28 @@ test('resolve thread chord returns to the list and preserves source editor focus
   await expect(page.getByRole('button', { name: 'Reopen thread' })).toBeVisible();
   await expect(editor).toBeFocused();
 });
+
+test('highlighting raw HTML blocks preserves their layout and inline spacing', async ({ page }) => {
+  const doc = await f.register('highlight-whitespace.md',
+    '<details open>\n<summary>Title</summary>\n<p><strong>One</strong> <em>two</em></p>\n<ol>\n<li>First</li>\n<li>Last</li>\n</ol>\n</details>\n');
+  await page.goto(`${f.url}/?document=${doc.id}`);
+  const details = page.locator('#document details');
+  await expect(details.locator('li')).toHaveCount(2);
+  const height = () => details.evaluate(el => el.getBoundingClientRect().height);
+  const before = await height();
+  await details.evaluate(el => {
+    const range = document.createRange();
+    range.setStart(el.querySelector('summary')!.firstChild!, 0);
+    const last = el.querySelector('li:last-child')!.firstChild!;
+    range.setEnd(last, last.textContent!.length);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await expect(details.locator('summary mark')).toHaveText('Title');
+  await expect(details.locator('li:last-child mark')).toHaveText('Last');
+  expect(await details.locator('mark').allTextContents()).toContain(' ');
+  expect(await details.locator('mark').allTextContents()).not.toContain('\n');
+  expect(await height()).toBe(before);
+});
