@@ -290,10 +290,21 @@ test('embedded Codex delivery is retained once with a control-specific diagnosti
   const delivered = await events();
   assert.equal(delivered.length, 1);
   assert.match(delivered[0].stream.error, /Streaming unavailable/);
+  // The agent knows to use a complete reply; the viewer must not report a failed save.
+  assert.equal(saved.stream.requestId, request.id);
+  assert.equal(saved.stream.error, null);
+  assert.equal(saved.stream.canStop, false);
+  assert.equal(saved.agentControl.canStop, false);
+  const claimed = await (await post(`/agent/requests/${request.id}/claim`, {})).json();
+  assert.match(claimed.stream.error, /Streaming unavailable/);
   assert.deepEqual(n.state.starts, []); assert.deepEqual(n.state.deletes, []);
   assert.ok(!n.state.methods.includes('thread/resume'));
   assert.equal((await post('/agent/replies', { requestId: request.id, documentId: doc.id, threadId: request.threadId, text: 'Saved without streaming' })).status, 200);
-  assert.equal((await read()).requests[request.id].answer.text, 'Saved without streaming');
+  const completed = await read();
+  assert.equal(completed.requests[request.id].status, 'completed');
+  assert.equal(completed.requests[request.id].answer.text, 'Saved without streaming');
+  assert.equal(completed.stream, null);
+  assert.equal(completed.threads[request.threadId].messages.filter((message: { role: string }) => message.role === 'agent').length, 1);
   await delay(1100);
   assert.equal((await events()).length, 1, 'completed work must not be re-enqueued');
   assert.deepEqual(n.state.starts, []); assert.deepEqual(n.state.deletes, []);

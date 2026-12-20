@@ -52,6 +52,8 @@ export class ReplyStream {
   private progressMessageId: string | undefined;
   metadata: ReplyMetadata = {};
   error: string | null = null;
+  // Agent-only diagnostic: a complete reply is still expected.
+  fallbackError?: string;
   done = false;
   hasFinalStarted = false;
   turnId: string | undefined;
