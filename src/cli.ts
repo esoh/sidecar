@@ -84,13 +84,13 @@ async function openBrowser(url: string) {
   await new Promise<void>((resolveOpen, reject) => { child.once('error', reject); child.once('exit', code => code === 0 ? resolveOpen() : reject(new Error(`Browser opener exited ${code}`))); });
 }
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, agent: { type: 'string' }, session: { type: 'string' }, owner: { type: 'string' }, file: { type: 'string' }, title: { type: 'string' }, workspace: { type: 'string' }, 'base-branch': { type: 'string' }, document: { type: 'string' }, thread: { type: 'string' }, stdin: { type: 'boolean' }, resume: { type: 'boolean' }, error: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, stream: { type: 'boolean' }, 'public-url': { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, agent: { type: 'string' }, session: { type: 'string' }, owner: { type: 'string' }, file: { type: 'string' }, dir: { type: 'string' }, entry: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' }, workspace: { type: 'string' }, 'base-branch': { type: 'string' }, document: { type: 'string' }, thread: { type: 'string' }, stdin: { type: 'boolean' }, replace: { type: 'boolean' }, resume: { type: 'boolean' }, error: { type: 'boolean' }, 'no-browser': { type: 'boolean' }, stream: { type: 'boolean' }, 'public-url': { type: 'string' } } });
   if (values.version) {
     process.stdout.write(`${await readAppVersion()}\n`);
     return;
   }
   if (values.help || !positionals.length) {
-    process.stdout.write('Sidecar — document conversations with your existing agent.\n\nUsage: sidecar COMMAND [options]\nCommands: open, browse, status, gateway, config, network, cloudflare, request, name-thread, stream, reply, watch, stop, hook\n\nOpen: sidecar open --agent codex|claude|antigravity --session UUID --file /absolute/document.md [--workspace /absolute/worktree] [--base-branch NAME]\nConfig: sidecar config (read machine-local tunnel preferences)\nGateway: sidecar gateway status|stop\nNetwork: sidecar network [on|off] [--public-url https://sidecar.example.com]\nCloudflare: sidecar cloudflare (start/reuse configured protected tunnel)\nUse the Sidecar skill in the original agent to establish live delivery.\n');
+    process.stdout.write('Sidecar — document conversations with your existing agent.\n\nUsage: sidecar COMMAND [options]\nCommands: open, browse, publish, status, gateway, config, network, cloudflare, request, name-thread, stream, reply, watch, stop, hook\n\nOpen: sidecar open --agent codex|claude|antigravity --session UUID --file /absolute/document.md [--workspace /absolute/worktree] [--base-branch NAME]\nPublish: sidecar publish (--file /abs/index.html | --dir /abs/bundle [--entry index.html]) [--slug NAME] [--title TEXT] [--replace] | sidecar publish list | sidecar publish delete SLUG\nConfig: sidecar config (read machine-local tunnel preferences)\nGateway: sidecar gateway status|stop\nNetwork: sidecar network [on|off] [--public-url https://sidecar.example.com]\nCloudflare: sidecar cloudflare (start/reuse configured protected tunnel)\nUse the Sidecar skill in the original agent to establish live delivery.\n');
     return;
   }
   const [command, inputId] = positionals;
@@ -112,6 +112,31 @@ async function main() {
     const gateway = await ensureGateway(), url = `${gateway.url}/`;
     output({ url });
     if (!values['no-browser']) await openBrowser(url);
+    return;
+  }
+  if (command === 'publish') {
+    if (inputId === 'list') {
+      await ensureGateway();
+      output(await gatewayCall('/gateway/published'));
+      return;
+    }
+    if (inputId === 'delete') {
+      const slug = positionals[2];
+      if (!slug) throw new Error('Provide a slug: sidecar publish delete SLUG');
+      await ensureGateway();
+      output(await gatewayCall(`/gateway/published/${encodeURIComponent(slug)}`, undefined, undefined, { method: 'DELETE' }));
+      return;
+    }
+    if (inputId !== undefined) throw new Error('Use sidecar publish [--file PATH | --dir PATH] | list | delete SLUG');
+    if (Boolean(values.file) === Boolean(values.dir)) throw new Error('Choose exactly one of --file or --dir');
+    await ensureGateway();
+    output(await gatewayCall('/gateway/published', {
+      ...(values.file ? { file: resolve(values.file) } : { dir: resolve(values.dir!) }),
+      ...(values.entry ? { entry: values.entry } : {}),
+      ...(values.slug ? { slug: values.slug } : {}),
+      ...(values.title ? { title: values.title } : {}),
+      replace: Boolean(values.replace),
+    }, undefined, { timeoutMs: 60_000 }));
     return;
   }
   if (command === 'open') {

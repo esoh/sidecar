@@ -19,6 +19,7 @@ import { createProposalService } from './proposal-service.ts';
 import { saveDocumentVersion } from './snapshots.ts';
 import { saveDocumentSource } from './document-save.ts';
 import { readAppVersion } from './version.ts';
+import { handleViewerSettings } from './viewer-settings.ts';
 import { readTunnelConfig } from './tunnel-config.ts';
 import { libraryDocument, listLibrary, recordDocumentOpen, closeLibraryDocument, cleanupClosedDocument } from './library.ts';
 import { authorizePath, listDirectory, readCode, readDiff, readPreview, readStatus } from './files.ts';
@@ -568,7 +569,14 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
     let active = streams.get(current.id);
     if (!active) { active = await replyStream(route); streams.set(current.id, active); stream ??= active; }
     try { await ensureObserver(); }
-    catch (error) { active.fail('Streaming unavailable. Use a complete reply.'); changed(); throw error; }
+    catch (error) {
+      const message = 'Streaming unavailable. Use a complete reply.';
+      if (active.hasStarted) active.fail(message);
+      else active.fallbackError = message;
+      changed();
+      throw error;
+    }
+    active.fallbackError = undefined;
     if (closed) throw new Error('Sidecar stopped');
     return { prefix: active.prefix, suffix: active.suffix, progress: active.progress };
   }
@@ -576,7 +584,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
     if (owner.agent === 'codex' && !streamReady) {
       streamReady = (async () => {
         const stop = await observeCodex(owner.sessionId, event => { void capture(() => acceptStream(event)); }, message => {
-          for (const active of streams.values()) active.fail(message);
+          for (const active of streams.values()) if (!active.fallbackError) active.fail(message);
           stopObserver = undefined; streamReady = undefined; stopFailed(); changed();
         }, undefined, undefined, (turnId, status, answer) => { void capture(() => nativeEnded(turnId, status, answer)); });
         if (closed) { stop(); throw new Error('Sidecar stopped'); }
@@ -836,6 +844,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         }
         return;
       }
+      if (path === '/api/viewer-settings') { await handleViewerSettings(stateRoot, request, response); return; }
       if (method === 'GET' && path === '/api/tunnel-config') {
         if (isLan) throw new DomainError('Manage tunnel settings from the local viewer', 403);
         json(response, await readTunnelConfig()); return;
@@ -1168,7 +1177,7 @@ export async function startServer({ owner, directory, stateRoot, port = 0, pollM
         // Recover a prepared event truncated by a native monitor; never replace its stream.
         const active = streams.get(id);
         const markers = result.claimStatus === 'already-claimed' && active
-          ? active.error ? { error: active.error } : { prefix: active.prefix, suffix: active.suffix, progress: active.progress }
+          ? active.error || active.fallbackError ? { error: active.error ?? active.fallbackError } : { prefix: active.prefix, suffix: active.suffix, progress: active.progress }
           : undefined;
         const context = { ...result, ...requestContext(directory, state, id), ...(markers ? { stream: markers } : {}), document, thread: get(state.threads, result.request.threadId), proposals: Object.values(state.proposals).filter(p => p.threadId === result.request.threadId) };
         changed(); json(response, compact ? await compactContext(owner, context, ids) : context); return;

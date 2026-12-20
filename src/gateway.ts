@@ -9,7 +9,9 @@ import { readDocument } from './documents.ts';
 import { listLibrary, libraryDocument, closeLibraryDocument, recordDocumentOpen, removeEmptyLibrarySession } from './library.ts';
 import { readTunnelConfig } from './tunnel-config.ts';
 import { createViewerHost, bodyOf, json, type ViewerContext } from './viewer-http.ts';
+import { handleViewerSettings } from './viewer-settings.ts';
 import { viewerHtml, serveViewerAsset, serveDocumentImage } from './viewer-assets.ts';
+import { openPublishedStore, servePublishedAsset, isPublishedSlug, type PublishedPageSummary } from './published.ts';
 
 export async function startGateway({ stateRoot, port = 43120, networkPort = 43121 }: { stateRoot: string; port?: number; networkPort?: number }) {
   const directory = join(stateRoot, 'gateway'), instanceId = randomUUID();
@@ -20,12 +22,26 @@ export async function startGateway({ stateRoot, port = 43120, networkPort = 4312
   const capability = (await readFile(tokenPath, 'utf8')).trim();
   if (!/^[a-f0-9]{64}$/.test(capability)) throw new Error('Invalid gateway capability file');
   const ids = await openAgentIds(stateRoot);
+  const published = await openPublishedStore({ directory: join(directory, 'published') });
   const cookies = new Map<string, { instanceId: string; cookie: string }>();
   let finish!: () => void;
   const done = new Promise<void>(resolve => { finish = resolve; });
   const host = await createViewerHost({ directory, port, networkPort, persistNetwork: true, instanceId, cookieName: 'sidecar_gateway', capability, capabilityPrefix: '/gateway/',
-    isPage: path => path === '/' || /^\/a\/o[1-9A-Z][0-9A-Z]*\/$/.test(path), handle });
-  async function close() { await host.close(); finish(); }
+    isPage: path => path === '/' || /^\/a\/o[1-9A-Z][0-9A-Z]*\/$/.test(path) || /^\/p\/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\/?$/.test(path),
+    isTokenRoute: (path, method) => (method === 'GET' || method === 'HEAD') && /^\/p\/[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?\/_\/[A-Za-z0-9_-]{16,128}\/.+$/.test(path),
+    onNetworkAuthChange: () => published.revokeLanTokens(),
+    handle });
+  async function close() { published.close(); await host.close(); finish(); }
+
+  function formatPublished(page: PublishedPageSummary, includeLocal = true) {
+    const publicBase = host.networkStatus(true).publicUrl;
+    return {
+      ...page,
+      path: `/p/${page.slug}/`,
+      url: `${publicBase ?? host.url}/p/${page.slug}/`,
+      ...(includeLocal ? { localUrl: `${host.url}/p/${page.slug}/` } : {}),
+    };
+  }
 
   async function backend(key: string) {
     const directory = join(stateRoot, key);
@@ -89,6 +105,34 @@ export async function startGateway({ stateRoot, port = 43120, networkPort = 4312
     if (context.isAgent) {
       if (path === '/gateway/status' && method === 'GET') { json(response, { state: 'running', gatewayProtocol: 1, instanceId, url: host.url, networkPort, network: host.networkStatus(true) }); return; }
       if (path === '/gateway/stop' && method === 'POST') { json(response, { ok: true }); setImmediate(() => { void close(); }); return; }
+      if (path === '/gateway/published' && method === 'GET') {
+        json(response, { pages: published.list().map(page => formatPublished(page, true)), limits: published.limits }); return;
+      }
+      if (path === '/gateway/published' && method === 'POST') {
+        const body = await bodyOf(request);
+        const opt = (field: string) => {
+          if (body[field] === undefined) return undefined;
+          if (typeof body[field] !== 'string') throw new DomainError(`Expected ${field} to be text`);
+          return body[field];
+        };
+        if (body.replace !== undefined && typeof body.replace !== 'boolean') throw new DomainError('Expected replace to be a boolean');
+        const result = await published.publish({
+          file: opt('file'),
+          dir: opt('dir'),
+          entry: opt('entry'),
+          slug: opt('slug'),
+          title: opt('title'),
+          replace: body.replace === true,
+        });
+        json(response, { ...formatPublished(result, true), skippedFiles: result.skippedFiles }, result.replaced ? 200 : 201);
+        return;
+      }
+      const deletePublished = /^\/gateway\/published\/([^/]+)$/.exec(path);
+      if (deletePublished && method === 'DELETE') {
+        await published.delete(deletePublished[1]);
+        json(response, { ok: true, deleted: deletePublished[1] });
+        return;
+      }
     }
     if (path === '/api/network' || path === '/gateway/network') {
       if (method === 'GET') { json(response, host.networkStatus(isLocal)); return; }
@@ -103,6 +147,7 @@ export async function startGateway({ stateRoot, port = 43120, networkPort = 4312
       }
       throw new DomainError('Not found', 404);
     }
+    if (path === '/api/viewer-settings') { await handleViewerSettings(stateRoot, request, response); return; }
     if (path === '/api/tunnel-config') {
       if (!isLocal) throw new DomainError('Manage tunnel settings from the local viewer', 403);
       if (method !== 'GET') throw new DomainError('Not found', 404);
@@ -110,6 +155,42 @@ export async function startGateway({ stateRoot, port = 43120, networkPort = 4312
     }
     if (method === 'GET' && path === '/') {
       response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(await viewerHtml(true)); return;
+    }
+    const publishedPage = /^\/p\/([a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?)(\/?)$/.exec(path);
+    if (method === 'GET' && publishedPage) {
+      const slug = publishedPage[1];
+      if (!publishedPage[2]) {
+        response.writeHead(302, { Location: `/p/${slug}/${target.search}` });
+        response.end();
+        return;
+      }
+      if (!published.get(slug)) response.statusCode = 404;
+      response.setHeader('Content-Type', 'text/html; charset=utf-8');
+      response.end(await viewerHtml(true));
+      return;
+    }
+    const publishedAsset = /^\/p\/([a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?)\/_\/([A-Za-z0-9_-]{16,128})\/(.+)$/.exec(path);
+    if (publishedAsset && (method === 'GET' || method === 'HEAD')) {
+      const asset = await published.resolveTokenAsset(publishedAsset[1], publishedAsset[2], publishedAsset[3], !isLocal);
+      await servePublishedAsset(request, response, asset, { origin: context.origin, slug: publishedAsset[1], token: publishedAsset[2] });
+      return;
+    }
+    if (method === 'GET' && path === '/api/published') {
+      json(response, { pages: published.list().map(page => ({ ...page, path: `/p/${page.slug}/` })) });
+      return;
+    }
+    const publishedTicket = /^\/api\/published\/([^/]+)\/ticket$/.exec(path);
+    if (publishedTicket && method === 'POST') {
+      if (!isPublishedSlug(publishedTicket[1])) throw new DomainError('Published page not found', 404);
+      const minted = published.mintToken(publishedTicket[1], !isLocal);
+      json(response, { ...minted.page, path: `/p/${minted.page.slug}/`, frameUrl: minted.frameUrl });
+      return;
+    }
+    const publishedDelete = /^\/api\/published\/([^/]+)$/.exec(path);
+    if (publishedDelete && method === 'DELETE') {
+      await published.delete(publishedDelete[1]);
+      json(response, { ok: true, deleted: publishedDelete[1] });
+      return;
     }
     if (await serveViewerAsset(path, method, response)) return;
     if (method === 'GET' && path === '/api/library') {

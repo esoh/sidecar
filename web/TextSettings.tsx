@@ -1,6 +1,6 @@
 import { commentShortcut, conversationShortcut, focusConversationShortcut, pickerShortcut, resolveThreadShortcut, selectionVisibilityShortcut, settingsShortcut, syncScrollShortcut } from './shortcuts.ts';
 import { parseVimMappings } from './vim-mappings.ts';
-import { useEditorColors } from './EditorColors.tsx';
+import { useEditorColors, fields, editorKey, load, normalize, type EditorThemes } from './EditorColors.tsx';
 import { isGateway } from './viewer-path.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { storage } from '@plannotator/ui/utils/storage';
@@ -10,7 +10,7 @@ import type { CopyFormat } from './message-copy.ts';
 import { api, errorText } from './api.ts';
 import type { TunnelConfig } from '../src/tunnel-config.ts';
 
-const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {}, vimMappings: '', setVimMappings: (_value: string) => {}, isVim: false, setVim: (_value: boolean) => {} });
+const MessageSettings = createContext({ copyFormat: 'markdown' as CopyFormat, windowMode: 'multiple', canCollapseLists: false, setCanCollapseLists: (_value: boolean) => {}, showIgnoredFiles: false, setShowIgnoredFiles: (_value: boolean) => {}, setCopyFormat: (_value: CopyFormat) => {}, setWindowMode: (_value: string) => {}, scrollSyncPosition: 25, setScrollSyncPosition: (_percent: number) => {}, vimMappings: '', setVimMappings: (_value: string) => {}, isVim: false, setVim: (_value: boolean) => {}, editor: { themes: [], colors: {}, active: '' } as EditorThemes, setEditor: (_value: EditorThemes) => {}, machine: 'unknown' as 'unknown' | 'absent' | 'present', importMachine: async () => '' });
 export const useMessageSettings = () => useContext(MessageSettings);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [copyFormat, setCopy] = useState<CopyFormat>(() => {
@@ -26,7 +26,43 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [showIgnoredFiles, setIgnored] = useState(() => storage.getItem('sidecar-show-ignored-files') === 'true');
   const [isVim, setIsVim] = useState(() => storage.getItem('sidecar-vim-mode') === 'true');
   const [vimMappings, setMappings] = useState(() => storage.getItem('sidecar-vim-mappings') ?? '');
-  return <MessageSettings.Provider value={{ copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent, isVim,
+  const [editor, setEditor] = useState(load);
+  const [machine, setMachine] = useState<'unknown' | 'absent' | 'present'>('unknown');
+  const synced = useRef(''), settings = { editorThemes: editor, vimMode: isVim, vimMappings };
+  // Machine-wide values: apply what the server holds to state and the local copies; later changes write through.
+  const adopt = (server: { editorThemes: EditorThemes; vimMode: boolean; vimMappings: string }) => {
+    const themes = normalize(server.editorThemes);
+    synced.current = JSON.stringify({ editorThemes: themes, vimMode: server.vimMode, vimMappings: server.vimMappings });
+    storage.setItem('sidecar-vim-mode', String(server.vimMode)); storage.setItem('sidecar-vim-mappings', server.vimMappings);
+    setEditor(themes); setIsVim(server.vimMode); setMappings(server.vimMappings); setMachine('present');
+  };
+  useEffect(() => {
+    api<{ settings: Parameters<typeof adopt>[0] | null }>('/api/viewer-settings').then(result => result.settings ? adopt(result.settings) : setMachine('absent'), () => {});
+  }, []);
+  useLayoutEffect(() => {
+    for (const [id] of fields) {
+      const property = '--source-' + id;
+      if (editor.colors[id]) document.documentElement.style.setProperty(property, editor.colors[id]);
+      else document.documentElement.style.removeProperty(property);
+    }
+    // Named palettes can exceed a cookie's size; keep these in browser local storage.
+    try { localStorage.setItem(editorKey, JSON.stringify(editor)); } catch { /* Still usable for this visit. */ }
+  }, [editor]);
+  useEffect(() => {
+    const body = JSON.stringify(settings);
+    if (machine !== 'present' || body === synced.current) return;
+    const timer = setTimeout(() => { synced.current = body; api('/api/viewer-settings', { settings }, 'PUT').catch(() => {}); }, 400);
+    return () => clearTimeout(timer);
+  }, [machine, editor, isVim, vimMappings]);
+  const importMachine = async () => {
+    try { await api('/api/viewer-settings', { settings, create: true }, 'PUT'); synced.current = JSON.stringify(settings); setMachine('present'); return ''; }
+    catch (reason) {
+      if ((reason as { status?: number }).status !== 409) return errorText(reason);
+      try { const result = await api<{ settings: Parameters<typeof adopt>[0] | null }>('/api/viewer-settings'); if (result.settings) adopt(result.settings); return ''; }
+      catch (error) { return errorText(error); }
+    }
+  };
+  return <MessageSettings.Provider value={{ editor, setEditor, machine, importMachine, copyFormat, windowMode, canCollapseLists, setCanCollapseLists: value => { storage.setItem('sidecar-collapse-lists', String(value)); setCollapseLists(value); }, showIgnoredFiles, scrollSyncPosition: syncPercent, isVim,
     vimMappings, setVimMappings: value => { storage.setItem('sidecar-vim-mappings', value); setMappings(value); },
     setVim: value => { storage.setItem('sidecar-vim-mode', String(value)); setIsVim(value); },
     setShowIgnoredFiles: value => { storage.setItem('sidecar-show-ignored-files', String(value)); setIgnored(value); },
@@ -111,10 +147,11 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
   }
   const tunnelCommand = tunnelConfig?.provider === 'ngrok' && network?.tunnelTarget
     ? `ngrok http ${network.tunnelTarget} --inspect=false${tunnelConfig.publicUrl ? ` --url '${tunnelConfig.publicUrl.replaceAll("'", "'\\''")}'` : ''}` : '';
-  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition, isVim, setVim, vimMappings, setVimMappings } = useMessageSettings();
+  const { copyFormat, windowMode, canCollapseLists, setCanCollapseLists, showIgnoredFiles, setShowIgnoredFiles, setCopyFormat, setWindowMode, scrollSyncPosition, setScrollSyncPosition, isVim, setVim, vimMappings, setVimMappings, editor, setEditor, machine, importMachine } = useMessageSettings();
+  const [machineError, setMachineError] = useState('');
   const mappingErrors = parseVimMappings(vimMappings).errors;
   const [guideVisibility, setGuideVisibility] = useState(readGuideVisibility);
-  const editorColors = useEditorColors();
+  const editorColors = useEditorColors(editor, setEditor);
   const [guideThickness, setGuideThickness] = useState(readGuideThickness);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty('--sync-guide-opacity', String(guideVisibility / 100));
@@ -188,6 +225,11 @@ export function TextSettings({ version, open, onClose, children }: { version?: s
         {reset('Reset alignment guide', guideVisibility === 60 && guideThickness === 1, () => { setGuideVisibility(60); setGuideThickness(1); })}
       </fieldset>
       {editorColors}
+      {machine !== 'unknown' && <fieldset className="settings-group"><legend>This computer</legend>
+        <p className="settings-hint">{machine === 'present' ? 'Editor themes and Vim settings are shared by every browser that opens Sidecar on this computer.' : 'Editor themes and Vim settings are saved only in this browser.'}</p>
+        {machine === 'absent' && <div className="settings-actions"><button type="button" className="small-button" onClick={async () => setMachineError(await importMachine())}>Use this browser’s editor settings on this computer</button></div>}
+        {machineError && <p role="alert" className="settings-hint">{machineError}</p>}
+      </fieldset>}
     </>,
     files: <>
       <fieldset className="settings-group"><legend>Windows</legend><div className="settings-choice">

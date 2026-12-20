@@ -1927,3 +1927,15 @@ dialog.settings-dialog { width: min(760px, calc(100vw - 32px)); height: min(560p
 .vim-mappings { display: block; width: 100%; resize: vertical; font-family: monospace; padding: 8px; }
 .library-agent-name .agent-indicator { width: 16px; height: 16px; margin-right: 4px; vertical-align: middle; }
 .library-agent-name .agent-dot { width: 10px; height: 10px; }
+.library-published { margin-top: 28px; }
+.library-published .library-heading h2 { margin: 0; font-size: 18px; }
+.published-topbar .html-back { white-space: nowrap; text-decoration: none; }
+.published-topbar .published-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.published-topbar .html-filename { flex: 0 1 auto; min-width: 0; }
+.published-topbar .library-actions { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .published-topbar { padding: 0 10px; gap: 8px; }
+  .published-topbar .html-filename { display: none; }
+}
+.published-canvas { height: calc(100dvh - 49px); display: flex; flex-direction: column; }
+.published-frame { height: 0; min-height: 0; flex: 1; width: 100%; border: 0; border-radius: 0; background: #fff; }
