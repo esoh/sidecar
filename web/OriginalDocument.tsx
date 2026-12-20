@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import Highlighter from '@plannotator/web-highlighter';
+import { annotationPainter } from './annotation-painter.ts';
 import { onCodeHighlightSwap } from '@plannotator/ui/utils/codeHighlight';
 import type { Quote } from '../src/store.ts';
 import { api, errorText } from './api.ts';
 import { MarkdownDocument } from './MarkdownDocument.tsx';
-import { excludedSelection, locateQuote, matchQuote, resolveQuote, selectionText, type TextMatch } from './selection.ts';
+import { locateQuote, matchQuote, resolveQuote, selectionText, type TextMatch } from './selection.ts';
 import { sourceToRanges } from './source-dom.ts';
 import { revealRange } from './reveal-target.ts';
 
@@ -40,12 +40,7 @@ export function OriginalDocument({
   useLayoutEffect(() => {
     const root = article.current;
     if (!root || markdown === null) return;
-    const painter = new Highlighter({
-      $root: root,
-      wrapTag: 'mark',
-      exceptSelectors: [excludedSelection],
-      style: { className: 'annotation-highlight' },
-    });
+    const painter = annotationPainter(root);
     let frame = 0, paintedText = '',
       hasScrolled = false;
     const paint = () => {
